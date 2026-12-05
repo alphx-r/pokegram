@@ -1460,6 +1460,265 @@ a:focus, a:active,
     realtime: { params: { eventsPerSecond: 5 } }
   });
 
+  // ════════════════════════════════════════════════════════
+  // CONFIG DO POKÉGRAM EM JSON (repositório alphx-r/pokegram_db)
+  // Intercepta db.from('settings' | 'app_config') para as chaves migradas:
+  //  • LEITURA: vem do pokegram_config.json (1 requisição só). Se o valor não
+  //    existir no JSON (ou o GitHub falhar), cai no Supabase como antes.
+  //  • ESCRITA (painel ADM): grava no GitHub através da Edge Function
+  //    `pokegram-config-write` (o token do GitHub fica só lá, como secret) e,
+  //    depois, continua gravando no Supabase para os outros HTMLs (jogos etc.).
+  // Chaves fora do mapa (ex.: gemini_api_key) passam direto para o Supabase.
+  // ════════════════════════════════════════════════════════
+  (function () {
+    const REPO = 'alphx-r/pokegram_db', BRANCH = 'main';
+    const BASE = 'https://raw.githubusercontent.com/' + REPO + '/' + BRANCH + '/';
+    const WRITE_FN = SUPABASE_URL + '/functions/v1/pokegram-config-write';
+    const CFG_FILE = 'pokegram_config.json';
+    const LS_CACHE = 'pg_cfg_cache';
+    const realFrom = db.from.bind(db);
+    const PG = { cfg: null, loading: null, fb: new Map() };
+
+    // chave do Supabase → lugar no JSON
+    function mapKey(table, key) {
+      if (table === 'app_config') return key === 'photo_filters' ? { path: ['photo_filters'], kind: 'json' } : null;
+      if (table !== 'settings') return null;
+      const img = (path, file) => ({ path, kind: 'img', file });
+      const fixed = {
+        network_logo:        img(['visual', 'network_logo'], 'network_logo'),
+        splash_gif:          img(['visual', 'splash_gif'], 'splash_gif'),
+        favicon_url:         img(['visual', 'favicon_url'], 'favicon'),
+        pokeet_logo:         img(['visual', 'pokeet_logo'], 'pokeet_logo'),
+        whatsapp_share_icon: img(['visual', 'whatsapp_share_icon'], 'whatsapp_share_icon'),
+        sprite_profile_msg_btn: img(['visual', 'profile_msg_btn'], 'sprite_profile_msg_btn'),
+        flapidgey_sprite:    img(['jogos', 'flapidgey_sprite'], 'flapidgey_sprite'),
+        manutencao_img:      img(['manutencao', 'imagem'], 'manutencao'),
+        manutencao:          { path: ['manutencao', 'ativo'], kind: 'bool' },
+        manutencao_msg:      { path: ['manutencao', 'mensagem'], kind: 'text' },
+        hidden_games:        { path: ['jogos', 'hidden_games'], kind: 'json' },
+        tetris_pieces:       { path: ['jogos', 'tetris_pieces'], kind: 'json' },
+        pokebubbles_pieces:  { path: ['jogos', 'pokebubbles_pieces'], kind: 'json' },
+        growth_config:       { path: ['growth_config'], kind: 'json' },
+        instructions_desktop_json: { path: ['instrucoes', 'desktop'], kind: 'json', deep: 'instrucoes/desktop' },
+        instructions_mobile_json:  { path: ['instrucoes', 'mobile'],  kind: 'json', deep: 'instrucoes/mobile' }
+      };
+      if (fixed[key]) return fixed[key];
+      let m;
+      if ((m = key.match(/^sprite_nav_([a-z_]+)$/)))          return img(['visual', 'sprites_nav', m[1]], 'nav_' + m[1]);
+      if ((m = key.match(/^game_cover_([A-Za-z0-9_-]+)$/)))   return img(['jogos', 'capas', m[1]], 'capa_' + m[1]);
+      return null;
+    }
+
+    const getPath = (o, p) => p.reduce((a, k) => (a == null ? undefined : a[k]), o);
+    function setPath(o, p, v) {
+      let c = o;
+      for (let i = 0; i < p.length - 1; i++) { if (c[p[i]] == null || typeof c[p[i]] !== 'object') c[p[i]] = {}; c = c[p[i]]; }
+      c[p[p.length - 1]] = v;
+    }
+    const isAbs = s => /^(https?:|data:|blob:)/i.test(s);
+    const toUrl = s => (typeof s === 'string' && s && !isAbs(s)) ? BASE + s : s;
+    const toRel = s => (typeof s === 'string' && s.indexOf(BASE) === 0) ? s.slice(BASE.length).split('?')[0] : s;
+    function deepMap(o, fn) {
+      if (typeof o === 'string') return fn(o);
+      if (Array.isArray(o)) return o.map(x => deepMap(x, fn));
+      if (o && typeof o === 'object') { const r = {}; for (const k in o) r[k] = deepMap(o[k], fn); return r; }
+      return o;
+    }
+    async function deepMapAsync(o, fn) {
+      if (typeof o === 'string') return fn(o);
+      if (Array.isArray(o)) { const r = []; for (const x of o) r.push(await deepMapAsync(x, fn)); return r; }
+      if (o && typeof o === 'object') { const r = {}; for (const k in o) r[k] = await deepMapAsync(o[k], fn); return r; }
+      return o;
+    }
+
+    function readValue(cfg, spec) {
+      const v = getPath(cfg, spec.path);
+      if (v === undefined || v === null) return null;
+      if (spec.kind === 'img')  return v ? toUrl(v) : null;
+      if (spec.kind === 'bool') return v ? 'true' : 'false';
+      if (spec.kind === 'text') return String(v);
+      return JSON.stringify(spec.deep ? deepMap(v, s => s.indexOf('img/') === 0 ? BASE + s : s) : v);
+    }
+
+    function load() {
+      if (PG.loading) return PG.loading;
+      PG.loading = (async () => {
+        try {
+          const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 8000);
+          const r = await fetch(BASE + CFG_FILE + '?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store', signal: ctrl.signal });
+          clearTimeout(t);
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          PG.cfg = await r.json();
+          try { localStorage.setItem(LS_CACHE, JSON.stringify(PG.cfg)); } catch (e) {}
+        } catch (e) {
+          console.warn('[pgcfg] JSON indisponível, usando cache/Supabase:', e && e.message);
+          try { PG.cfg = JSON.parse(localStorage.getItem(LS_CACHE) || 'null'); } catch (e2) { PG.cfg = null; }
+        }
+        return PG.cfg;
+      })();
+      return PG.loading;
+    }
+
+    // ── GitHub via Edge Function (só usado no painel ADM) ────
+    const b64utf8 = s => btoa(unescape(encodeURIComponent(s)));
+    const unb64utf8 = s => decodeURIComponent(escape(atob(s.replace(/\s/g, ''))));
+
+    async function githubWrite(table, items) {
+      async function gh(path, opt) {
+        opt = opt || {};
+        const { data: sess } = await db.auth.getSession();
+        const jwt = sess && sess.session && sess.session.access_token;
+        if (!jwt) throw new Error('faça login como admin para salvar');
+        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 60000);
+        try {
+          const r = await fetch(WRITE_FN, {
+            method: 'POST', signal: ctrl.signal,
+            headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + jwt },
+            body: JSON.stringify({ method: opt.method || 'GET', path: path, query: opt.q || '', body: opt.body || null })
+          });
+          if (r.status === 401 || r.status === 403) throw new Error('sem permissão de admin (entre de novo em /adm)');
+          if (r.status === 502) throw new Error('o servidor não conseguiu falar com o GitHub (token do secret inválido?)');
+          return r;
+        } finally { clearTimeout(t); }
+      }
+      async function upload(dataUri, name) {
+        const m = dataUri.match(/^data:([^;,]+);base64,(.*)$/s);
+        if (!m) throw new Error('imagem inválida');
+        const ext = ({ 'image/png': 'png', 'image/gif': 'gif', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' })[m[1]] || 'bin';
+        const path = 'img/' + name + '.' + ext;
+        const r = await gh(path, { method: 'PUT', body: { message: 'Pokégram: imagem ' + name, content: m[2], branch: BRANCH } });
+        if (!r.ok) throw new Error('enviar imagem HTTP ' + r.status);
+        return path;
+      }
+
+      const stamp = Date.now().toString(36);
+      const ops = [];
+      for (const it of items) {
+        const spec = mapKey(table, it.key);
+        const old = getPath(PG.cfg || {}, spec.path);
+        let val;
+        if (it.value === null || it.value === undefined) val = null;
+        else if (spec.kind === 'img') val = String(it.value).indexOf('data:') === 0 ? await upload(it.value, spec.file + '-' + stamp) : toRel(it.value);
+        else if (spec.kind === 'bool') val = it.value === 'true' || it.value === true;
+        else if (spec.kind === 'text') val = String(it.value);
+        else {
+          let parsed; try { parsed = JSON.parse(it.value); } catch (e) { throw new Error('JSON inválido em ' + it.key); }
+          if (spec.deep) { let i = 0; parsed = await deepMapAsync(parsed, async s => s.indexOf('data:') === 0 ? upload(s, spec.deep + '-' + stamp + '-' + (++i)) : toRel(s)); }
+          val = parsed;
+        }
+        ops.push({ spec, val, old });
+      }
+
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const r = await gh(CFG_FILE, { q: '?ref=' + BRANCH });
+        if (!r.ok) throw new Error('ler config HTTP ' + r.status);
+        const j = await r.json();
+        const cfg = JSON.parse(unb64utf8(j.content));
+        ops.forEach(o => setPath(cfg, o.spec.path, o.val));
+        cfg._meta = Object.assign({}, cfg._meta, { atualizado_em: new Date().toISOString(), base_url: BASE });
+        const p = await gh(CFG_FILE, { method: 'PUT', body: {
+          message: 'Pokégram: config (' + items.map(i => i.key).join(', ').slice(0, 80) + ')',
+          content: b64utf8(JSON.stringify(cfg, null, 2)), sha: j.sha, branch: BRANCH } });
+        if (p.ok) {
+          PG.cfg = cfg; PG.loading = Promise.resolve(cfg);
+          try { localStorage.setItem(LS_CACHE, JSON.stringify(cfg)); } catch (e) {}
+          // apaga imagens antigas que ficaram sem uso (melhor esforço)
+          const dump = JSON.stringify(cfg);
+          for (const o of ops) {
+            if (o.spec.kind === 'img' && typeof o.old === 'string' && o.old.indexOf('img/') === 0 && o.old !== o.val && dump.indexOf(o.old) < 0) {
+              try {
+                const g = await gh(o.old, { q: '?ref=' + BRANCH });
+                if (g.ok) { const gj = await g.json(); await gh(o.old, { method: 'DELETE', body: { message: 'Pokégram: remover imagem antiga', sha: gj.sha, branch: BRANCH } }); }
+              } catch (e) {}
+            }
+          }
+          return;
+        }
+        if (p.status === 409 || p.status === 422) continue;   // sha desatualizado: relê e reaplica
+        throw new Error('gravar config HTTP ' + p.status);
+      }
+      throw new Error('conflito ao gravar, tente de novo');
+    }
+
+    // ── Query builder que imita o do Supabase (só o que o app usa) ──
+    const ALLOWED = ['select', 'eq', 'in', 'upsert', 'update', 'insert', 'delete', 'maybeSingle', 'single'];
+    class Shim {
+      constructor(table) { this.table = table; this.calls = []; }
+      _p(m, a) { this.calls.push([m, a]); return this; }
+      select(...a) { return this._p('select', a); }
+      eq(...a) { return this._p('eq', a); }
+      in(...a) { return this._p('in', a); }
+      upsert(...a) { return this._p('upsert', a); }
+      update(...a) { return this._p('update', a); }
+      insert(...a) { return this._p('insert', a); }
+      delete(...a) { return this._p('delete', a); }
+      maybeSingle(...a) { return this._p('maybeSingle', a); }
+      single(...a) { return this._p('single', a); }
+      then(res, rej) { return this._run().then(res, rej); }
+      catch(rej) { return this._run().catch(rej); }
+      finally(f) { return this._run().finally(f); }
+
+      _real() { let b = realFrom(this.table); for (const [m, a] of this.calls) { if (typeof b[m] !== 'function') return null; b = b[m](...a); } return b; }
+      _parse() {
+        let op = null, row = null, keys = null, single = false;
+        for (const [m, a] of this.calls) {
+          if (ALLOWED.indexOf(m) < 0) return null;
+          if (m === 'select') { if (op) return null; op = 'select'; }
+          else if (m === 'upsert' || m === 'update' || m === 'insert') { if (op) return null; op = m; row = a[0]; if (!row || Array.isArray(row)) return null; }
+          else if (m === 'delete') { if (op) return null; op = 'delete'; }
+          else if (m === 'eq') { if (a[0] !== 'key' || keys) return null; keys = [a[1]]; }
+          else if (m === 'in') { if (a[0] !== 'key' || keys || !Array.isArray(a[1])) return null; keys = a[1]; }
+          else single = true;
+        }
+        if (!op) return null;
+        if ((op === 'upsert' || op === 'insert') && !keys) keys = [row.key];
+        if (!keys || !keys.length) return null;
+        return { op, row, keys, single };
+      }
+      async _run() {
+        const P = this._parse();
+        if (!P || P.keys.every(k => !mapKey(this.table, k))) return this._real();
+        const T = this.table;
+
+        if (P.op === 'select') {
+          const cfg = await load();
+          const rows = [], missing = [];
+          for (const k of P.keys) {
+            const spec = mapKey(T, k);
+            const v = (spec && cfg) ? readValue(cfg, spec) : null;
+            if (v !== null) rows.push({ key: k, value: v }); else missing.push(k);
+          }
+          const need = missing.filter(k => !PG.fb.has(T + ':' + k));
+          if (need.length) {
+            const r = await realFrom(T).select('key,value').in('key', need);
+            if (r.error && !rows.length && need.length === P.keys.length) return { data: null, error: r.error };
+            if (!r.error) {
+              need.forEach(k => PG.fb.set(T + ':' + k, null));
+              (r.data || []).forEach(x => PG.fb.set(T + ':' + x.key, x));
+            }
+          }
+          missing.forEach(k => { const x = PG.fb.get(T + ':' + k); if (x) rows.push({ key: x.key, value: x.value }); });
+          return P.single ? { data: rows[0] || null, error: null } : { data: rows, error: null };
+        }
+
+        // escrita: GitHub primeiro; depois Supabase (compatibilidade com outros HTMLs)
+        const items = P.op === 'delete' ? P.keys.map(k => ({ key: k, value: null })) : [{ key: P.keys[0], value: P.row.value }];
+        const mapped = items.filter(i => mapKey(T, i.key));
+        try { await githubWrite(T, mapped); }
+        catch (e) { return { data: null, error: { message: 'GitHub: ' + ((e && e.message) || e) } }; }
+        mapped.forEach(i => PG.fb.delete(T + ':' + i.key));
+        const rb = this._real();
+        const res = rb ? await rb : { error: null };
+        if (res && res.error) { console.warn('[pgcfg] gravado no GitHub, mas o Supabase (compat) falhou:', res.error.message); return { data: null, error: null }; }
+        return res;
+      }
+    }
+
+    db.from = function (table) { return (table === 'settings' || table === 'app_config') ? new Shim(table) : realFrom(table); };
+    window.pgCfg = { load, base: BASE, get: () => PG.cfg };
+  })();
+
+
   // Converte erros técnicos do banco em mensagens que o usuário entende
   function friendlyDbError(msg) {
     const m = String(msg || '').toLowerCase();
@@ -4181,7 +4440,7 @@ function enterApp(user) {
   // ficar preso para sempre.
   if (typeof initApp === 'function') {
     let splashDone = false;
-    const doneOnce = () => { if (!splashDone) { splashDone = true; hideSplash(); checkPendingGameShare(); } };
+    const doneOnce = () => { if (!splashDone) { splashDone = true; hideSplash(); checkPendingGameShare(); pgHandlePushOpen(location.search); } };
     initApp(user).catch((e) => { console.error('[initApp]', e); }).finally(doneOnce);
     setTimeout(doneOnce, 8000);
   } else {
@@ -5092,6 +5351,7 @@ async function switchToAccount(username) {
 
 async function doLogout() {
   if (!confirm('Tem certeza que deseja sair?')) return;
+  await pgPushUnregister();
   await db.auth.signOut();
   clearSession();
   // Limpa cache Pokeet para não vazar entre contas
@@ -5480,52 +5740,117 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
-async function initPushNotifications(user) {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return;
-  // Brave bloqueia Notification.requestPermission em sites sem interação do usuário
-  // e pode retornar 'denied' silenciosamente — verificamos antes de pedir
-  if ('Notification' in window && Notification.permission === 'denied') return;
-  try {
-    const reg = await navigator.serviceWorker.register('/sw.js');
-    await navigator.serviceWorker.ready;
-
-    // pede permissão com um pequeno delay para não assustar
-    setTimeout(async () => {
-      let perm;
-      try { perm = await Notification.requestPermission(); } catch (e) { return; }
-      if (perm !== 'granted') return;
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
-      });
-      // salva subscription no banco
-      await db.from('push_subscriptions').upsert({
-        user_id: user.id,
-        subscription: JSON.stringify(sub)
-      }, { onConflict: 'user_id' });
-    }, 3000);
-  } catch(e) { console.warn('Push init error:', e); }
+function pgPushSupported() {
+  return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
 
-async function sendPushToUser(userId, title, body, url) {
-  try {
-    const { data: sess } = await db.auth.getSession();
-    const token = sess?.session?.access_token || SUPABASE_ANON;
-    const resp = await fetch(PUSH_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': SUPABASE_ANON,
-        'Authorization': `Bearer ${token}`
-      },
-      body: JSON.stringify({ user_id: userId, title, body, url: url || '/' })
+// Registra ESTE dispositivo para o usuário logado (vários dispositivos por usuário).
+async function pgPushSync(user) {
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    sub = await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
     });
-    if (!resp.ok) {
-      const text = await resp.text().catch(() => '');
-      console.warn('Push send error:', resp.status, text);
-    }
-  } catch(e) { console.warn('Push send error:', e); }
+  }
+  const json = sub.toJSON();
+  // a sessão do Supabase pode demorar um pouco (login via KP): tenta até 3x
+  for (let i = 0; i < 3; i++) {
+    const { error } = await db.rpc('register_push_device', {
+      p_endpoint: json.endpoint,
+      p_subscription: json,
+      p_user_agent: (navigator.userAgent || '').slice(0, 200)
+    });
+    if (!error) { window._pgPushSyncedAt = Date.now(); return true; }
+    console.warn('[push] register_push_device:', error.message);
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  return false;
 }
+
+// Remove este dispositivo da conta (chamar ANTES do signOut).
+async function pgPushUnregister() {
+  try {
+    if (!pgPushSupported()) return;
+    const reg = await navigator.serviceWorker.getRegistration('/sw.js') || await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (!sub) return;
+    await db.rpc('unregister_push_device', { p_endpoint: sub.endpoint });
+    await sub.unsubscribe().catch(() => {});
+  } catch (e) { console.warn('[push] unregister:', e); }
+}
+
+function pgPushShowBanner() {
+  try { if (Date.now() - (+localStorage.getItem('pg_push_banner_dismiss') || 0) < 7 * 864e5) return; } catch (e) {}
+  if (document.getElementById('pg-push-banner')) return;
+  const b = document.createElement('div');
+  b.id = 'pg-push-banner';
+  b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:9000;width:min(420px,92vw);background:#fff;border:1px solid #e0e0e0;border-radius:14px;box-shadow:0 8px 32px rgba(0,0,0,.18);padding:12px 14px;display:flex;align-items:center;gap:10px;font-family:Nunito,sans-serif;font-size:13px;color:#1a1a1a';
+  b.innerHTML = '<span style="font-size:22px">🔔</span>'
+    + '<span style="flex:1;line-height:1.35">Ative as notificações para saber de curtidas, comentários e mensagens mesmo com o app fechado.</span>'
+    + '<button id="pg-push-yes" style="border:0;border-radius:8px;padding:8px 12px;font-weight:700;color:#fff;background:var(--user-color,#e53935);cursor:pointer">Ativar</button>'
+    + '<button id="pg-push-no" style="border:0;background:none;color:#8e8e8e;font-size:12px;cursor:pointer">Agora não</button>';
+  document.body.appendChild(b);
+  document.getElementById('pg-push-no').onclick = () => {
+    try { localStorage.setItem('pg_push_banner_dismiss', String(Date.now())); } catch (e) {}
+    b.remove();
+  };
+  document.getElementById('pg-push-yes').onclick = async () => {
+    b.remove();
+    let perm; try { perm = await Notification.requestPermission(); } catch (e) { return; }
+    if (perm === 'granted' && currentUser) {
+      const ok = await pgPushSync(currentUser).catch(() => false);
+      if (ok) toast('Notificações ativadas 🔔');
+    }
+  };
+}
+
+async function initPushNotifications(user) {
+  if (!pgPushSupported() || !user) return;
+  try {
+    await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    if (Notification.permission === 'granted') await pgPushSync(user);
+    else if (Notification.permission === 'default') setTimeout(pgPushShowBanner, 4000); // permissão exige gesto do usuário
+  } catch (e) { console.warn('Push init error:', e); }
+}
+
+// Abre a tela certa a partir de ?open=... (clique na notificação)
+function pgHandlePushOpen(search) {
+  try {
+    const p = new URLSearchParams(search || '');
+    const what = p.get('open');
+    if (!what || !currentUser) return;
+    if (location.search) history.replaceState(null, '', location.pathname);
+    if (what === 'chat' && p.get('u')) chatStartConversation(p.get('u'));
+    else if (what === 'post' && p.get('id')) openComments(p.get('id'));
+    else if (what === 'profile' && p.get('u')) showUserProfile(p.get('u'));
+    else if (what === 'pokeet') showTab('pokeets');
+    else if (what === 'notifications') { if (!_notifOpen) toggleNotifPanel(); }
+  } catch (e) { console.warn('[push] open:', e); }
+}
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', ev => {
+    const d = ev.data || {};
+    if (d.type === 'push-received' && currentUser) {
+      loadNotifBadge().catch(() => {});
+      chatRefreshUnreadBadge().catch(() => {});
+    } else if (d.type === 'push-open' && d.url) {
+      pgHandlePushOpen(new URL(d.url, location.origin).search);
+    }
+  });
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && currentUser && pgPushSupported() && Notification.permission === 'granted'
+      && Date.now() - (window._pgPushSyncedAt || 0) > 6 * 3600e3) {
+    pgPushSync(currentUser).catch(() => {});
+  }
+});
+
+// Mantida só por compatibilidade: o push agora é disparado pelo banco (triggers).
+function sendPushToUser() {}
 
 function applyUserColor(color) {
   const c = color || '#e53935';
@@ -10345,7 +10670,6 @@ async function toggleLike(postId, btn) {
         user_id: ownerId, actor_id: currentUser.id, type: 'like', post_id: postId
       });
       if (ne) console.error('notif like error:', ne);
-      sendPushToUser(ownerId, 'PokéGram', `${currentUser.username} curtiu sua publicação.`, '/');
     }
   } else {
     const { error } = await db.from('likes').delete().eq('post_id', postId).eq('user_id', currentUser.id);
@@ -10593,7 +10917,6 @@ async function modalToggleLike(postId, btn) {
     if (post && post.user_id && post.user_id !== currentUser.id) {
       const { error: ne } = await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'like', post_id: postId });
       if (ne) console.error('notif like error:', ne);
-      sendPushToUser(post.user_id, 'PokéGram', `${currentUser.username} curtiu sua publicação.`, '/');
     }
   } else {
     await db.from('notifications').delete().eq('type', 'like').eq('post_id', postId).eq('actor_id', currentUser.id);
@@ -10973,7 +11296,6 @@ async function submitComment() {
   const { data: post } = await db.from('posts').select('user_id').eq('id', currentCommentPostId).maybeSingle();
   if (post && post.user_id !== currentUser.id) {
     await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'comment', post_id: currentCommentPostId, comment_text: text });
-    sendPushToUser(post.user_id, 'PokéGram', `${currentUser.username} comentou: ${text}`, '/');
   }
 }
 
@@ -10988,7 +11310,6 @@ async function submitInlineComment(postId) {
   const { data: post } = await db.from('posts').select('user_id').eq('id', postId).maybeSingle();
   if (post && post.user_id !== currentUser.id) {
     await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'comment', post_id: postId, comment_text: text });
-    sendPushToUser(post.user_id, 'PokéGram', `${currentUser.username} comentou: ${text}`, '/');
   }
   await renderPosts();
 }
@@ -11085,7 +11406,6 @@ async function toggleFollow(btn, userId, username) {
       user_id: userId, actor_id: currentUser.id, type: 'follow', post_id: null
     });
     if (ne) console.error('notif follow error:', ne);
-    sendPushToUser(userId, 'PokéGram', `${currentUser.username} começou a seguir você.`, '/');
   } else {
     await db.from('follows').delete().eq('follower_id', currentUser.id).eq('following_id', userId);
     followState[userId] = false;
@@ -13095,7 +13415,7 @@ async function storyToggleLike() {
 
     // Busca o user_id do dono para notificação
     const { data: ownerUser } = await db.from('users').select('id').eq('username', ownerUsername).maybeSingle();
-    if (ownerUser) {
+    if (ownerUser && ownerUser.id !== currentUser.id) {
       // Evita notificação duplicada
       const { data: existingNotif } = await db.from('notifications')
         .select('id').eq('type', 'story_like').eq('actor_id', currentUser.id)
