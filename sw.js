@@ -1,23 +1,37 @@
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+
 self.addEventListener('push', e => {
-  const data = e.data ? e.data.json() : {};
-  e.waitUntil(
-    self.registration.showNotification(data.title || 'PokéGram', {
-      body:  data.body  || '',
+  let data = {};
+  try { data = e.data ? e.data.json() : {}; } catch (_) {}
+  e.waitUntil((async () => {
+    // avisa abas abertas para atualizarem badges na hora
+    const list = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    list.forEach(c => c.postMessage({ type: 'push-received' }));
+    // sempre mostra a notificação (exigido por userVisibleOnly; iOS revoga a inscrição se não mostrar)
+    await self.registration.showNotification(data.title || 'PokéGram', {
+      body:  data.body || '',
       icon:  '/icon-192.png',
       badge: '/icon-192.png',
+      tag:   data.tag || undefined,
+      renotify: !!data.tag,
       data:  { url: data.url || '/' }
-    })
-  );
+    });
+  })());
 });
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  e.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-      for (const c of list) {
-        if (c.url.includes(self.location.origin) && 'focus' in c) return c.focus();
+  const url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil((async () => {
+    const list = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of list) {
+      if (c.url.startsWith(self.location.origin) && 'focus' in c) {
+        await c.focus();
+        c.postMessage({ type: 'push-open', url });
+        return;
       }
-      return clients.openWindow(e.notification.data?.url || '/');
-    })
-  );
+    }
+    return clients.openWindow(url);
+  })());
 });
