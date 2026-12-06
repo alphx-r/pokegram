@@ -15569,26 +15569,42 @@ async function chatShareSelection() {
   let holder = null;
   try {
     const h2c = await _chatLoadHtml2Canvas();
+    const win = document.getElementById('chat-window');
     const src = document.getElementById('chat-messages');
-    holder = document.createElement('div');
-    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + Math.max(300, src.clientWidth) + 'px;background:#fff;padding:14px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;font-family:Nunito,sans-serif';
     const peer = _chat.currentPeer;
-    const title = document.createElement('div');
-    title.style.cssText = 'font-size:12px;font-weight:800;color:#8e8e8e;text-align:center;margin-bottom:8px';
-    title.textContent = 'Conversa com @' + (peer ? peer.username : '');
-    holder.appendChild(title);
-    src.querySelectorAll('.chat-msg-row').forEach(r => {
-      const id = r.id.replace('chat-msg-', '');
+    const W = 360;
+
+    // Reproduz a própria tela do chat (cabeçalho + mensagens escolhidas + campo de texto), como um print de verdade
+    holder = document.createElement('div');
+    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + W + 'px;background:var(--bg,#fff);display:flex;flex-direction:column;font-family:Nunito,sans-serif';
+    const clone = win.cloneNode(true);
+    clone.classList.remove('sel-mode', 'open');
+    clone.style.cssText = 'display:flex;flex-direction:column;position:relative;inset:auto;top:auto;left:auto;right:auto;bottom:auto;width:' + W + 'px;min-height:560px;height:auto;background:var(--bg,#fff)';
+    clone.querySelectorAll('#chat-sel-bar,#chat-reply-preview,#chat-print-top-btn').forEach(x => x.remove());
+    const inp = clone.querySelector('#chat-msg-input'); if (inp) { inp.value = ''; inp.removeAttribute('autofocus'); }
+    const msgs = clone.querySelector('#chat-messages');
+    msgs.style.cssText = 'flex:1 1 auto;overflow:visible;height:auto;max-height:none';
+    msgs.innerHTML = '';
+
+    // mantém só as mensagens escolhidas (e o separador de data de cada grupo)
+    let pendingSep = null;
+    Array.from(src.children).forEach(el => {
+      if (el.classList.contains('chat-date-sep')) { pendingSep = el; return; }
+      if (!el.classList.contains('chat-msg-row')) return;
+      const id = el.id.replace('chat-msg-', '');
       if (!(ids.has(id) || ids.has(Number(id)))) return;
-      const c = r.cloneNode(true);
+      if (pendingSep) { msgs.appendChild(pendingSep.cloneNode(true)); pendingSep = null; }
+      const c = el.cloneNode(true);
       c.classList.remove('chat-sel');
-      c.style.background = 'transparent';
-      c.querySelectorAll('.chat-reply-btn,.chat-print-btn,.chat-msg-menu-btn,.chat-swipe-hint').forEach(x => x.remove());
-      c.querySelectorAll('.chat-msg-wrap').forEach(w => { w.style.transform = ''; });
-      holder.appendChild(c);
+      c.style.background = '';
+      c.querySelectorAll('.chat-reply-btn,.chat-msg-menu-btn,.chat-swipe-hint').forEach(x => x.remove());
+      c.querySelectorAll('.chat-msg-wrap').forEach(w => { w.style.transform = ''; w.style.transition = ''; });
+      msgs.appendChild(c);
     });
+    holder.appendChild(clone);
     document.body.appendChild(holder);
-    const canvas = await h2c(holder, { backgroundColor: '#ffffff', scale: Math.min(2, window.devicePixelRatio || 1) || 1, useCORS: true, logging: false });
+
+    const canvas = await h2c(holder, { backgroundColor: '#ffffff', scale: 3, useCORS: true, logging: false, imageTimeout: 8000 });
     const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
     if (!blob) throw new Error('não foi possível gerar a imagem');
     const nome = ('chat-' + (peer ? peer.username : 'print') + '-' + new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() + '.png';
