@@ -220,6 +220,16 @@ a:focus, a:active,
   background: rgba(0,0,0,.25);
 }
 
+.chat-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; min-height: 60%; padding: 32px 24px; text-align: center;
+  color: #8e8e8e; font-size: 14px; font-weight: 600; line-height: 1.4;
+}
+.chat-empty svg {
+  width: 48px; height: 48px; margin-bottom: 4px; padding: 14px; box-sizing: content-box;
+  fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+  color: var(--user-color, #e53935); background: rgba(0,0,0,.04); border-radius: 50%;
+}
 .chat-panel-header {
   display: flex;
   align-items: center;
@@ -3044,7 +3054,7 @@ a:focus, a:active,
           <label style="font-size:12px;font-weight:700;color:#8e8e8e">RPG</label>
           <select id="ep-rpg" style="padding:9px 12px;border-radius:8px;border:1.5px solid #dbdbdb;font-family:'Nunito',sans-serif;font-size:14px;outline:none;background:#fff">
             <option value="">Nenhum</option>
-            <option value="kingdom_platinum">👑 Kingdom Platinum</option>
+            <option value="kingdom_platinum">Kingdom Platinum</option>
             <option value="pchapters">📖 PChapters</option>
           </select>
         </div>
@@ -3081,7 +3091,7 @@ a:focus, a:active,
         <!-- Excluir perfil -->
         <div style="display:flex;flex-direction:column;gap:8px">
           <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:4px 0" onclick="toggleEpDeleteSection()">
-            <label style="font-size:12px;font-weight:700;color:#e53935;cursor:pointer">🗑 Excluir perfil</label>
+            <label style="font-size:12px;font-weight:700;color:#e53935;cursor:pointer">Excluir perfil</label>
             <span id="ep-del-toggle-icon" style="font-size:13px;color:#8e8e8e;transition:transform .2s">▼</span>
           </div>
           <div id="ep-delete-section" style="display:none;flex-direction:column;gap:10px;margin-top:4px">
@@ -3103,7 +3113,7 @@ a:focus, a:active,
             <div id="ep-del-err" style="display:none;font-size:12px;color:#e53935;padding:8px;background:#fde8e8;border-radius:8px"></div>
             <button type="button" id="ep-delete-btn" onclick="excluirPerfil()"
               style="width:100%;padding:10px 0;background:#fde8e8;color:#e53935;border:1.5px solid #f6c6c6;border-radius:8px;font-family:'Nunito',sans-serif;font-size:13px;font-weight:800;cursor:pointer">
-              🗑 Excluir perfil
+              Excluir perfil
             </button>
           </div>
         </div>
@@ -3589,7 +3599,7 @@ a:focus, a:active,
                       <input type="file" id="tp-import-piece-file" accept="application/json,.json" style="display:none" onchange="tpImportarPeca(this)" />
                     </div>
                   </div>
-                  <button class="adm-btn adm-btn-sm" onclick="tpRemovePiece()" style="background:#fdecea;color:#c0392b">🗑 Remover esta peça</button>
+                  <button class="adm-btn adm-btn-sm" onclick="tpRemovePiece()" style="background:#fdecea;color:#c0392b">Remover esta peça</button>
                 </div>
               </div>
 
@@ -3632,7 +3642,7 @@ a:focus, a:active,
                     <label>Pré-visualização</label>
                     <div id="bp-preview" style="width:64px;height:64px;border-radius:50%;background:#16162a;display:flex;align-items:center;justify-content:center"></div>
                   </div>
-                  <button class="adm-btn adm-btn-sm" onclick="bpRemoveStarter()" style="background:#fdecea;color:#c0392b">🗑 Remover este inicial</button>
+                  <button class="adm-btn adm-btn-sm" onclick="bpRemoveStarter()" style="background:#fdecea;color:#c0392b">Remover este inicial</button>
                 </div>
               </div>
 
@@ -3714,7 +3724,7 @@ a:focus, a:active,
                   <img id="logo-new-preview" src="" alt="" style="max-height:70px;max-width:220px;object-fit:contain;border:1.5px solid var(--border);border-radius:8px;padding:8px;background:#fff"/>
                 </div>
                 <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="salvarLogo()">💾 Salvar Logo</button>
-                <button class="adm-btn adm-btn-danger adm-btn-sm" style="margin-left:8px" onclick="removerLogo()">🗑 Remover Logo</button>
+                <button class="adm-btn adm-btn-danger adm-btn-sm" style="margin-left:8px" onclick="removerLogo()">Remover Logo</button>
                 <div class="adm-fb adm-fb-ok" id="logo-fb-ok">✓ Logo salva com sucesso!</div>
                 <div class="adm-fb adm-fb-err" id="logo-fb-err">—</div>
               </div>
@@ -3740,7 +3750,7 @@ a:focus, a:active,
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="salvarLoadingGif()">💾 Salvar GIF</button>
-                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerLoadingGif()">🗑 Remover GIF</button>
+                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerLoadingGif()">Remover GIF</button>
                 </div>
                 <div class="adm-fb adm-fb-ok" id="loading-gif-fb-ok">✓ GIF salvo com sucesso!</div>
                 <div class="adm-fb adm-fb-err" id="loading-gif-fb-err">—</div>
@@ -3767,7 +3777,7 @@ a:focus, a:active,
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="salvarFlapidgeySprite()">💾 Salvar Sprite</button>
-                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerFlapidgeySprite()">🗑 Remover Sprite</button>
+                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerFlapidgeySprite()">Remover Sprite</button>
                 </div>
                 <div class="adm-fb adm-fb-ok" id="flapidgey-gif-fb-ok">✓ Sprite salvo com sucesso!</div>
                 <div class="adm-fb adm-fb-err" id="flapidgey-gif-fb-err">—</div>
@@ -3806,7 +3816,7 @@ a:focus, a:active,
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="salvarFavicon()">💾 Salvar Favicon</button>
-                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerFavicon()">🗑 Remover</button>
+                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerFavicon()">Remover</button>
                 </div>
                 <div class="adm-fb adm-fb-ok" id="favicon-fb-ok">✓ Favicon salvo com sucesso!</div>
                 <div class="adm-fb adm-fb-err" id="favicon-fb-err">—</div>
@@ -3834,7 +3844,7 @@ a:focus, a:active,
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="salvarPokeetLogo()">💾 Salvar Logo Pokeet</button>
-                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerPokeetLogo()">🗑 Remover</button>
+                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerPokeetLogo()">Remover</button>
                 </div>
                 <div class="adm-fb adm-fb-ok" id="pokeet-logo-fb-ok">✓ Logo Pokeet salva com sucesso!</div>
                 <div class="adm-fb adm-fb-err" id="pokeet-logo-fb-err">—</div>
@@ -3862,7 +3872,7 @@ a:focus, a:active,
                 </div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
                   <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="salvarWhatsappIcon()">💾 Salvar Ícone</button>
-                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerWhatsappIcon()">🗑 Remover</button>
+                  <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerWhatsappIcon()">Remover</button>
                 </div>
                 <div class="adm-fb adm-fb-ok" id="whatsapp-icon-fb-ok">✓ Ícone do WhatZapp salvo com sucesso!</div>
                 <div class="adm-fb adm-fb-err" id="whatsapp-icon-fb-err">—</div>
@@ -4059,7 +4069,7 @@ a:focus, a:active,
                     <input type="file" id="manutencao-img-file" accept="image/*" style="display:none" onchange="manutencaoPreviewImg(this)">
                   </label>
                   <button id="manutencao-img-save-btn" onclick="manutencaoSaveImg()" style="display:none;padding:8px 14px;border:none;border-radius:8px;background:var(--brand);color:#fff;font-family:'Nunito',sans-serif;font-size:13px;font-weight:700;cursor:pointer">💾 Salvar imagem</button>
-                  <button id="manutencao-img-remove-btn" onclick="manutencaoRemoveImg()" style="display:none;padding:8px 14px;border:none;border-radius:8px;background:#eee;color:#555;font-family:'Nunito',sans-serif;font-size:13px;font-weight:700;cursor:pointer">🗑 Remover</button>
+                  <button id="manutencao-img-remove-btn" onclick="manutencaoRemoveImg()" style="display:none;padding:8px 14px;border:none;border-radius:8px;background:#eee;color:#555;font-family:'Nunito',sans-serif;font-size:13px;font-weight:700;cursor:pointer">Remover</button>
                 </div>
                 <div id="manutencao-img-fb" style="margin-top:8px;font-size:12px;font-weight:700;display:none"></div>
               </div>
@@ -4262,7 +4272,7 @@ a:focus, a:active,
       <div class="adm-fb adm-fb-err" id="npc-modal-fb-err">—</div>
       <!-- Ações -->
       <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);flex-wrap:wrap;gap:10px">
-        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="admNpcModalDeletar()">🗑 Deletar NPC</button>
+        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="admNpcModalDeletar()">Deletar NPC</button>
         <div style="display:flex;gap:8px">
           <button class="adm-btn adm-btn-sm" style="background:var(--surface2);border:1.5px solid var(--border);color:var(--text)" onclick="fecharModalNpcEdit()">Cancelar</button>
           <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="admNpcModalSalvar()">💾 Salvar</button>
@@ -5817,7 +5827,8 @@ async function pgPushSync(user) {
       p_subscription: json,
       p_user_agent: (navigator.userAgent || '').slice(0, 200)
     });
-    if (!error) { window._pgPushSyncedAt = Date.now(); return true; }
+    if (!error) { window._pgPushSyncedAt = Date.now(); window._pgPushErr = ''; return true; }
+    window._pgPushErr = error.message || String(error);
     console.warn('[push] register_push_device:', error.message);
     await new Promise(r => setTimeout(r, 3000));
   }
@@ -6368,7 +6379,7 @@ async function admNpcCarregarPosts(userId) {
       <td>
         <div style="display:flex;gap:6px">
           <button class="adm-btn adm-btn-warn adm-btn-sm" onclick="admNpcEditarPost('${p.id}')">✏️</button>
-          <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="admNpcDeletarPost('${p.id}')">🗑</button>
+          <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="admNpcDeletarPost('${p.id}')" title="Remover"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
         </div>
       </td>
     </tr>`).join('');
@@ -6619,7 +6630,7 @@ function admInstrRenderRows() {
       <div class="instr-adm-order-col">
         <button class="adm-btn adm-btn-sm" onclick="admInstrMove(${i},-1)" ${i === 0 ? 'disabled' : ''} title="Mover para cima">▲</button>
         <button class="adm-btn adm-btn-sm" onclick="admInstrMove(${i},1)" ${i === items.length - 1 ? 'disabled' : ''} title="Mover para baixo">▼</button>
-        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="admInstrRemoveRow(${i})" title="Remover">🗑</button>
+        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="admInstrRemoveRow(${i})" title="Remover"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
       </div>
     </div>
   `).join('');
@@ -7403,7 +7414,7 @@ function renderUsuarios(list) {
       <td>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="adm-btn adm-btn-warn adm-btn-sm" onclick="abrirResetSenha('${esc(u.username)}')">🔑 Resetar Senha</button>
-          <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="confirmarDeletar('usuario','${u.id}','${esc(u.username)}')">🗑 Remover</button>
+          <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="confirmarDeletar('usuario','${u.id}','${esc(u.username)}')">Remover</button>
         </div>
       </td>
     </tr>`).join('');
@@ -7453,7 +7464,7 @@ async function carregarPosts() {
         <div style="display:flex;gap:4px;align-items:center;flex-wrap:nowrap">
           <button class="adm-btn adm-btn-sm" style="background:var(--surface2)" onclick="abrirAdmLocModal('${p.id}','${esc(p.users?.username||'')}','${esc((p.caption||'').slice(0,80))}','${esc(p.location||'')}')">📍 Local</button>
           <button class="adm-btn adm-btn-sm" style="background:var(--surface2)" onclick="abrirAdmDateModal('${p.id}','${esc(p.users?.username||'')}','${p.created_at}')">📅 Data</button>
-          <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="confirmarDeletar('post','${p.id}','post de ${esc(p.users?.username||'?')}')">🗑</button>
+          <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="confirmarDeletar('post','${p.id}','post de ${esc(p.users?.username||'?')}')" title="Remover"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
         </div>
       </td>
     </tr>`).join('')
@@ -7852,7 +7863,7 @@ function jgCoversWrapHTML() {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="adm-btn adm-btn-primary adm-btn-sm" onclick="salvarCapaJogo('${g.key}')">💾 Salvar</button>
-        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerCapaJogo('${g.key}')">🗑 Remover</button>
+        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="removerCapaJogo('${g.key}')">Remover</button>
       </div>
       <div class="adm-fb adm-fb-ok" id="jg-cover-fb-ok-${g.key}">✓ Capa salva com sucesso!</div>
       <div class="adm-fb adm-fb-err" id="jg-cover-fb-err-${g.key}">—</div>
@@ -9015,7 +9026,7 @@ function filtrarPostsSemLocal() {
       <td style="color:var(--muted);white-space:nowrap">${fmtDate(p.created_at)}</td>
       <td style="white-space:nowrap;display:flex;gap:4px">
         <button class="adm-btn adm-btn-sm" style="background:var(--surface2)" onclick="abrirAdmLocModal('${p.id}','${esc(p.users?.username||'')}','${esc((p.caption||'').slice(0,80))}','')">📍 Local</button>
-        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="confirmarDeletar('post','${p.id}','post de ${esc(p.users?.username||'?')}')">🗑</button>
+        <button class="adm-btn adm-btn-danger adm-btn-sm" onclick="confirmarDeletar('post','${p.id}','post de ${esc(p.users?.username||'?')}')" title="Remover"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>
       </td>
     </tr>`).join('');
 }
@@ -12352,13 +12363,16 @@ async function epPushToggle() {
       if (perm === 'default') perm = await Notification.requestPermission();
       if (perm === 'granted') {
         try { localStorage.removeItem('pg_push_optout'); } catch (e) {}
-        const ok = await pgPushSync(currentUser).catch(() => false);
-        toast(ok ? 'Notificações ativadas!' : 'Não foi possível ativar as notificações.');
+        window._pgPushErr = '';
+        const ok = await pgPushSync(currentUser).catch(e => { window._pgPushErr = (e && e.message) || String(e); return false; });
+        toast(ok ? 'Notificações ativadas!' : 'Não foi possível ativar: ' + (window._pgPushErr || 'erro desconhecido'));
+      } else {
+        toast('Permissão de notificação ' + (perm === 'denied' ? 'bloqueada no navegador.' : 'não concedida.'));
       }
     }
   } catch (e) {
     console.warn('[push] toggle:', e);
-    toast('Não foi possível alterar as notificações.');
+    toast('Não foi possível alterar as notificações: ' + ((e && e.message) || e));
   }
   await epPushRefresh();
 }
@@ -12560,14 +12574,14 @@ async function excluirPerfil() {
     await kpRpc('player_link_pokegram_perfil', { p_nome: player, p_senha: senha, p_username: currentUser.username });
   } catch (e) {
     if (errEl) { errEl.textContent = 'Erro: ' + (e.message || 'player ou senha inválidos.'); errEl.style.display = 'block'; }
-    if (btn) { btn.disabled = false; btn.textContent = '🗑 Excluir perfil'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Excluir perfil'; }
     return;
   }
 
   // 2ª confirmação
   const ok2 = confirm('Confirme novamente: esta ação é irreversível e todos os dados do perfil serão apagados. Excluir mesmo assim?');
   if (!ok2) {
-    if (btn) { btn.disabled = false; btn.textContent = '🗑 Excluir perfil'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Excluir perfil'; }
     return;
   }
 
@@ -12591,7 +12605,7 @@ async function excluirPerfil() {
     location.reload();
   } catch (e) {
     console.error('[excluirPerfil]', e);
-    if (btn) { btn.disabled = false; btn.textContent = '🗑 Excluir perfil'; }
+    if (btn) { btn.disabled = false; btn.textContent = 'Excluir perfil'; }
     if (errEl) { errEl.textContent = 'Erro ao excluir perfil: ' + (e.message || 'tente novamente.'); errEl.style.display = 'block'; }
   }
 }
@@ -15737,7 +15751,7 @@ function pkRenderCard(p, likedSet, likeMap, replyMap, repostMap, repostedSet, is
     <button class="pk-menu-btn" onclick="event.stopPropagation();pkToggleMenu('${p.id}')" title="Opções">···</button>
     <div class="pk-dropdown" id="pkdrop-${p.id}">
       <div class="pk-dd-item" onclick="pkTogglePin('${p.id}',${isPinned})">${isPinned ? '📌 Desafixar' : '📌 Fixar'} Pokeet</div>
-      <div class="pk-dd-item danger" onclick="pkDelete('${p.id}',event)">🗑 Apagar Pokeet</div>
+      <div class="pk-dd-item danger" onclick="pkDelete('${p.id}',event)">Apagar Pokeet</div>
     </div>
   </div>`
     : _isRepostOwner
@@ -16023,7 +16037,7 @@ async function pkOpenThread(pokeetId) {
                   ${(()=>{ const _rPride = /\#(pridemonth|mesdoorgulho|lgbt\+?|lgbtq\+?|lgbtqia\+?)/i.test(normalizeTag(r.text||'')); const _rLiked = likedSet.has(r.id); const _rColor = pkEffectiveUser()?.avatar_color||pkEffectiveUser()?.color||currentUser?.color||'#e53935'; const _rIsOwn = r.user_id === currentUser.id; return `<button class="pk-action-btn${_rLiked?(_rPride?' liked-pride':' liked'):''}" id="pkbtn-like-${r.id}" onclick="pkToggleLike('${r.id}')" data-pride="${_rPride?'1':'0'}"${_rLiked&&!_rPride?` style="color:${_rColor}"`:''}>
                     ${_rPride ? `<span class="pk-pride-heart-wrap${_rLiked?' popping':''}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${_rLiked?'url(#pk-pride-flag-grad)':'currentColor'}" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg><span class="pk-pride-heart-fill${_rLiked?' filling':''}"><svg width="15" height="15" viewBox="0 0 24 24" fill="url(#pk-pride-flag-grad)" stroke="url(#pk-pride-flag-grad)" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg></span></span>` : `<svg width="15" height="15" viewBox="0 0 24 24" fill="${_rLiked?_rColor:'none'}" stroke="${_rLiked?_rColor:'currentColor'}" stroke-width="1.8"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>`}
                     ${(likeMap[r.id]||0) > 0 ? likeMap[r.id] : ''}
-                  </button>${_rIsOwn ? `<div class="pk-menu" style="flex-shrink:0;margin-left:auto"><button class="pk-menu-btn" onclick="event.stopPropagation();pkToggleMenu('reply-${r.id}')" title="Opções">···</button><div class="pk-dropdown" id="pkdrop-reply-${r.id}"><div class="pk-dd-item danger" onclick="event.stopPropagation();pkDeleteReply('${r.id}')">🗑 Apagar resposta</div></div></div>` : ''}`; })()}
+                  </button>${_rIsOwn ? `<div class="pk-menu" style="flex-shrink:0;margin-left:auto"><button class="pk-menu-btn" onclick="event.stopPropagation();pkToggleMenu('reply-${r.id}')" title="Opções">···</button><div class="pk-dropdown" id="pkdrop-reply-${r.id}"><div class="pk-dd-item danger" onclick="event.stopPropagation();pkDeleteReply('${r.id}')">Apagar resposta</div></div></div>` : ''}`; })()}
                 </div>
               </div>
             </div>`;}).join('')
