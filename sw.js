@@ -11,7 +11,7 @@ self.addEventListener('push', e => {
 
     const opts = {
       body:  data.body || '',
-      icon:  data.icon || '/icons/apple-touch-icon.png',   // avatar de quem agiu; senão o logo do app
+      icon:  data.icon || '/icons/icon-192.png',   // avatar de quem agiu; senão o logo do app
       badge: '/icons/badge-96.png',            // ícone pequeno monocromático da barra de status
       vibrate: [80, 40, 80],
       timestamp: Date.now(),
