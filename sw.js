@@ -11,8 +11,10 @@ self.addEventListener('push', e => {
 
     const opts = {
       body:  data.body || '',
-      icon:  data.icon || '/icon-192.png',   // avatar de quem agiu, quando houver
-      badge: '/icon-192.png',
+      icon:  data.icon || '/icons/apple-touch-icon.png',   // avatar de quem agiu; senão o logo do app
+      badge: '/icons/badge-96.png',            // ícone pequeno monocromático da barra de status
+      vibrate: [80, 40, 80],
+      timestamp: Date.now(),
       tag:   data.tag || undefined,
       renotify: !!data.tag,
       data:  { url: data.url || '/' }
@@ -20,7 +22,7 @@ self.addEventListener('push', e => {
     if (data.image) opts.image = data.image;  // foto do post (Android/Chrome)
 
     // sempre mostra a notificação (exigido por userVisibleOnly; iOS revoga a inscrição se não mostrar)
-    await self.registration.showNotification(data.title || 'PokéGram', opts);
+    await self.registration.showNotification(data.title || 'Pokégram', opts);
   })());
 });
 
