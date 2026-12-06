@@ -462,6 +462,15 @@ a:focus, a:active,
 .chat-msg-row.sent  { flex-direction: row-reverse; }
 .chat-msg-row.received { flex-direction: row; position: relative; touch-action: pan-y; }
 .chat-msg-row.received .chat-msg-wrap { position:relative; z-index:1; }
+.chat-msg-row.chat-sel { background:rgba(0,149,246,.12); border-radius:12px; }
+#chat-sel-bar { display:none; align-items:center; gap:8px; padding:10px 12px; border-top:1px solid #e0e0e0; background:#fff; font-family:'Nunito',sans-serif; }
+#chat-sel-bar .sel-count { flex:1; font-size:13px; font-weight:700; color:#555; }
+#chat-sel-bar button { border:none; border-radius:8px; padding:9px 14px; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+#chat-sel-bar .sel-cancel { background:#f0f0f0; color:#333; }
+#chat-sel-bar .sel-share { background:var(--user-color,#e53935); color:#fff; }
+#chat-sel-bar .sel-share:disabled { opacity:.5; cursor:default; }
+#chat-window.sel-mode .chat-input-bar, #chat-window.sel-mode #chat-reply-preview { display:none !important; }
+#chat-window.sel-mode #chat-sel-bar { display:flex; }
 .chat-swipe-hint { z-index:0; position:absolute; left:6px; top:50%; width:30px; height:30px; margin-top:-15px; border-radius:50%; background:rgba(0,0,0,.08); color:#555; display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); pointer-events:none; transition:opacity .12s, transform .12s, background .12s; }
 .chat-swipe-hint.on { background:var(--user-color,#e53935); color:#fff; }
 
@@ -14974,6 +14983,9 @@ if (typeof db !== 'undefined') loadFilters();
         <div class="chat-window-username" id="chat-win-username"></div>
         <div class="chat-window-status" id="chat-win-status" style="display:none">● online</div>
       </div>
+      <button class="chat-back-btn" id="chat-print-top-btn" onclick="chatSelEnter()" title="Compartilhar print do chat" aria-label="Compartilhar print do chat" style="margin-left:auto;padding:7px 9px;border:1px solid var(--border,#dbdbdb);border-radius:7px;background:var(--hover,#f5f5f5)">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.83 3.98"/></svg>
+      </button>
     </div>
     <div id="chat-messages"></div>
     <div id="chat-reply-preview" style="display:none;padding:6px 12px;background:#f5f5f5;border-top:1px solid #e0e0e0;font-size:12px;color:#555;display:none;align-items:center;gap:8px">
@@ -14983,6 +14995,11 @@ if (typeof db !== 'undefined') loadFilters();
         <div id="chat-reply-text" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
       </div>
       <button onclick="chatCancelReply()" style="background:none;border:none;cursor:pointer;font-size:16px;color:#999;padding:0;line-height:1">✕</button>
+    </div>
+    <div id="chat-sel-bar">
+      <button class="sel-cancel" onclick="chatSelExit()">Cancelar</button>
+      <span class="sel-count" id="chat-sel-count">0 selecionadas</span>
+      <button class="sel-share" id="chat-sel-share" onclick="chatShareSelection()" disabled>Compartilhar print</button>
     </div>
     <div class="chat-input-bar">
       <input type="text" id="chat-msg-input" placeholder="Mensagem..." maxlength="500"
@@ -15014,6 +15031,8 @@ const _chat = {
   loadingConvos: false,
   replyTo:       null,
   editing:       null,
+  selMode:       false,
+  selIds:        new Set(),
 };
 
 function _chatAvatarHTML(user, size) {
@@ -15193,6 +15212,7 @@ async function chatOpenWindow(peerUser) {
 }
 
 function closeChatWindow() {
+  chatSelExit();
   _chat.windowOpen  = false;
   _chat.currentPeer = null;
   document.getElementById('chat-window').classList.remove('open');
@@ -15348,6 +15368,13 @@ function chatRenderMessages() {
     if (!msg.deleted_at && !isSent) row.appendChild(replyBtn);   // nas mensagens que EU envio nunca há botão de responder
     if (!msg.deleted_at && !isSent) chatAttachSwipeReply(row, wrap, msg);
 
+    row.addEventListener('click', (e) => {
+      if (!_chat.selMode) return;
+      e.preventDefault(); e.stopPropagation();
+      if (!msg.deleted_at && !String(msg.id).startsWith('temp_')) chatSelToggle(msg.id);
+    }, true);
+    if (_chat.selMode && _chat.selIds.has(msg.id)) row.classList.add('chat-sel');
+
     // botão ⋯ (editar / apagar)
     if (!String(msg.id).startsWith('temp_')) {
       const menuBtn = document.createElement('button');
@@ -15367,6 +15394,7 @@ function chatRenderMessages() {
           clearLp();
           lpTimer = setTimeout(() => {
             lpTimer = null;
+            if (_chat.selMode) return;
             _chat.suppressClick = true;
             if (navigator.vibrate) try { navigator.vibrate(15); } catch(_) {}
             chatOpenMsgMenu(msg, bubble);
@@ -15437,6 +15465,7 @@ function chatAttachSwipeReply(row, wrap, msg) {
   };
   row.addEventListener('touchstart', e => {
     if (e.touches.length !== 1) return;
+    if (_chat.selMode) { mode = 'v'; return; }
     sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; mode = ''; fired = false;
     wrap.style.transition = 'none';
   }, { passive: true });
@@ -15465,6 +15494,113 @@ function chatAttachSwipeReply(row, wrap, msg) {
   };
   row.addEventListener('touchend', end, { passive: true });
   row.addEventListener('touchcancel', reset, { passive: true });
+}
+
+// ── Compartilhar print do chat ───────────────────────────
+function chatSelUpdate() {
+  const n = _chat.selIds.size;
+  const c = document.getElementById('chat-sel-count');
+  const b = document.getElementById('chat-sel-share');
+  if (c) c.textContent = n + (n === 1 ? ' selecionada' : ' selecionadas');
+  if (b) b.disabled = n === 0;
+  document.querySelectorAll('#chat-messages .chat-msg-row').forEach(r => {
+    r.classList.toggle('chat-sel', _chat.selIds.has(r.id.replace('chat-msg-', '')) || _chat.selIds.has(Number(r.id.replace('chat-msg-', ''))));
+  });
+}
+function chatSelEnter(id) {
+  chatCancelReply();
+  _chat.selMode = true;
+  _chat.selIds = new Set(id === undefined || id === null ? [] : [id]);
+  document.getElementById('chat-window')?.classList.add('sel-mode');
+  chatSelUpdate();
+}
+function chatSelToggle(id) {
+  if (_chat.selIds.has(id)) _chat.selIds.delete(id); else _chat.selIds.add(id);
+  chatSelUpdate();
+}
+function chatSelExit() {
+  _chat.selMode = false;
+  _chat.selIds = new Set();
+  document.getElementById('chat-window')?.classList.remove('sel-mode');
+  document.querySelectorAll('#chat-messages .chat-msg-row.chat-sel').forEach(r => r.classList.remove('chat-sel'));
+}
+function _chatLoadHtml2Canvas() {
+  if (window.html2canvas) return Promise.resolve(window.html2canvas);
+  return new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+    sc.onload = () => window.html2canvas ? resolve(window.html2canvas) : reject(new Error('html2canvas não carregou'));
+    sc.onerror = () => reject(new Error('não consegui carregar o gerador de imagem'));
+    document.head.appendChild(sc);
+  });
+}
+function chatMostrarModalPrint(blob, nome) {
+  const url = URL.createObjectURL(blob), file = new File([blob], nome, { type: 'image/png' });
+  const canShare = !!(navigator.canShare && navigator.canShare({ files: [file] }));
+  const canCopy = !!(navigator.clipboard && window.ClipboardItem);
+  const bs = 'display:flex;align-items:center;justify-content:center;text-align:center;width:100%;min-height:42px;border-radius:9px;border:1px solid #dde3ee;background:#f5f5f5;color:#262626;font:700 13px Nunito,sans-serif;cursor:pointer;';
+  const ps = 'background:var(--user-color,#e53935);color:#fff;border-color:transparent;';
+  const ov = document.createElement('div');
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:100001;display:flex;align-items:center;justify-content:center;padding:12px';
+  ov.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:94vh;display:flex;flex-direction:column;gap:10px;padding:12px;overflow:hidden">
+    <div style="flex:1 1 auto;min-height:0;overflow:auto;border-radius:10px;border:1px solid #dde3ee"><img src="${url}" style="display:block;width:100%;height:auto"/></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;flex:0 0 auto">
+      <button data-a="dl" style="${bs}${canCopy ? '' : 'grid-column:1/-1;'}">Baixar</button>
+      ${canCopy ? `<button data-a="copy" style="${bs}">Copiar</button>` : ''}
+      ${canShare ? `<button data-a="share" style="${bs}${ps}grid-column:1/-1;">Compartilhar</button>` : ''}
+      <button data-a="x" style="${bs}grid-column:1/-1;">Fechar</button>
+    </div></div>`;
+  const close = () => { URL.revokeObjectURL(url); ov.remove(); };
+  ov.addEventListener('click', ev => {
+    const a = ev.target.dataset && ev.target.dataset.a;
+    if (ev.target === ov || a === 'x') return close();
+    if (a === 'share') navigator.share({ files: [file], title: 'Chat' }).catch(() => {});
+    if (a === 'dl') { const l = document.createElement('a'); l.href = url; l.download = nome; l.click(); }
+    if (a === 'copy') navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => toast('Imagem copiada!')).catch(() => toast('Não foi possível copiar.'));
+  });
+  document.body.appendChild(ov);
+}
+async function chatShareSelection() {
+  const ids = _chat.selIds;
+  if (!ids.size) return;
+  const btn = document.getElementById('chat-sel-share');
+  const oldTxt = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = 'Gerando…'; }
+  let holder = null;
+  try {
+    const h2c = await _chatLoadHtml2Canvas();
+    const src = document.getElementById('chat-messages');
+    holder = document.createElement('div');
+    holder.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + Math.max(300, src.clientWidth) + 'px;background:#fff;padding:14px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px;font-family:Nunito,sans-serif';
+    const peer = _chat.currentPeer;
+    const title = document.createElement('div');
+    title.style.cssText = 'font-size:12px;font-weight:800;color:#8e8e8e;text-align:center;margin-bottom:8px';
+    title.textContent = 'Conversa com @' + (peer ? peer.username : '');
+    holder.appendChild(title);
+    src.querySelectorAll('.chat-msg-row').forEach(r => {
+      const id = r.id.replace('chat-msg-', '');
+      if (!(ids.has(id) || ids.has(Number(id)))) return;
+      const c = r.cloneNode(true);
+      c.classList.remove('chat-sel');
+      c.style.background = 'transparent';
+      c.querySelectorAll('.chat-reply-btn,.chat-print-btn,.chat-msg-menu-btn,.chat-swipe-hint').forEach(x => x.remove());
+      c.querySelectorAll('.chat-msg-wrap').forEach(w => { w.style.transform = ''; });
+      holder.appendChild(c);
+    });
+    document.body.appendChild(holder);
+    const canvas = await h2c(holder, { backgroundColor: '#ffffff', scale: Math.min(2, window.devicePixelRatio || 1) || 1, useCORS: true, logging: false });
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
+    if (!blob) throw new Error('não foi possível gerar a imagem');
+    const nome = ('chat-' + (peer ? peer.username : 'print') + '-' + new Date().toISOString().slice(0, 10)).replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() + '.png';
+    chatMostrarModalPrint(blob, nome);
+    chatSelExit();
+  } catch (e) {
+    console.error('[chat print]', e);
+    toast('Erro ao gerar o print: ' + (e.message || e));
+  } finally {
+    if (holder) holder.remove();
+    if (btn) { btn.textContent = oldTxt; btn.disabled = _chat.selIds.size === 0; }
+  }
 }
 
 // ── Enviar mensagem ──────────────────────────────────────
