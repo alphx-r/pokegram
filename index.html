@@ -220,6 +220,30 @@ a:focus, a:active,
   background: rgba(0,0,0,.25);
 }
 
+#ep-push-row {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px;
+  border: 1.5px solid #dbdbdb; border-radius: 12px; background: #fff;
+}
+#ep-push-row .ep-push-ico {
+  flex-shrink: 0; width: 36px; height: 36px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: #f2f2f2; color: #8e8e8e; transition: background .2s, color .2s;
+}
+#ep-push-row.is-on .ep-push-ico {
+  background: #fdecea; color: var(--user-color, #e53935);
+  background: color-mix(in srgb, var(--user-color, #e53935) 14%, #fff);
+}
+#ep-push-row .ep-push-title { font-size: 13px; font-weight: 700; color: #262626; }
+#ep-push-status { font-size: 11.5px; color: #8e8e8e; line-height: 1.35; margin-top: 1px; }
+#ep-push-btn {
+  flex-shrink: 0; min-width: 104px; height: 36px; padding: 0 14px; box-sizing: border-box;
+  border-radius: 10px; border: 1.5px solid var(--user-color, #e53935);
+  background: var(--user-color, #e53935); color: #fff;
+  font-family: 'Nunito', sans-serif; font-weight: 700; font-size: 13px;
+  white-space: nowrap; cursor: pointer; transition: background .15s, color .15s, border-color .15s;
+}
+#ep-push-btn.is-on { background: #fff; color: #555; border-color: #dbdbdb; }
+#ep-push-btn:disabled { opacity: .6; cursor: default; }
 .chat-empty {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 8px; min-height: 60%; padding: 32px 24px; text-align: center;
@@ -3040,13 +3064,15 @@ a:focus, a:active,
         </div>
 
         <!-- Notificações push -->
-        <div id="ep-push-row" style="display:flex;align-items:center;gap:12px;padding:12px;border:1.5px solid #dbdbdb;border-radius:10px">
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-          <div style="flex:1;min-width:0">
-            <div style="font-size:13px;font-weight:700">Notificações</div>
-            <div id="ep-push-status" style="font-size:11px;color:#8e8e8e;line-height:1.35"></div>
+        <div id="ep-push-row">
+          <div class="ep-push-ico">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
           </div>
-          <button id="ep-push-btn" type="button" onclick="epPushToggle()" style="border:0;border-radius:8px;padding:8px 12px;font-family:'Nunito',sans-serif;font-weight:700;font-size:13px;color:#fff;background:var(--user-color,#e53935);cursor:pointer;white-space:nowrap">Ativar</button>
+          <div style="flex:1;min-width:0">
+            <div class="ep-push-title">Notificações</div>
+            <div id="ep-push-status"></div>
+          </div>
+          <button id="ep-push-btn" type="button" onclick="epPushToggle()">Ativar</button>
         </div>
 
 
@@ -4962,6 +4988,19 @@ function toggleNovoPerfilForm() {
   document.getElementById('perfis-novo-error').style.display = 'none';
 }
 
+// Cria a conta de login ANTES do perfil e devolve o id dela, para o perfil nascer
+// com users.id == auth.uid() (as policies de RLS comparam os dois).
+async function pgCreateAuthForProfile(username, password) {
+  try {
+    const { data, error } = await db.auth.signUp({ email: username + '@pokegram.app', password });
+    if (error) { console.error('[pgCreateAuthForProfile] signUp falhou', error); return null; }
+    return data?.user?.id || null;
+  } catch (e) {
+    console.error('[pgCreateAuthForProfile] erro inesperado', e);
+    return null;
+  }
+}
+
 async function criarNovoPerfilKp() {
   const rawUsername = document.getElementById('perfis-novo-username').value || '';
   const username = sanitizeUsername(rawUsername);
@@ -4992,15 +5031,12 @@ async function criarNovoPerfilKp() {
     // Supabase Auth por trás, o que evita que chat e outras funções que
     // dependem de auth.uid() fiquem quebradas silenciosamente.
     const generatedPassword = generateSecurePassword();
+    const authUid = await pgCreateAuthForProfile(username, generatedPassword);
     const { data: newUser, error: insErr } = await db.from('users').insert({
+      ...(authUid ? { id: authUid } : {}),
       username, name: username, rpg, pronoun, password_plain: generatedPassword
     }).select('*').single();
     if (insErr || !newUser) throw new Error(insErr?.message || 'Erro ao criar perfil.');
-
-    try {
-      const { error: signUpErr } = await db.auth.signUp({ email: username + '@pokegram.app', password: generatedPassword });
-      if (signUpErr) console.error('[criarNovoPerfilKp] falha ao criar conta de Auth', signUpErr);
-    } catch (e) { console.error('[criarNovoPerfilKp] erro inesperado ao criar conta de Auth', e); }
 
     // A vinculação ao player do KP é obrigatória: se falhar, o cadastro é considerado
     // incompleto e o usuário não entra no perfil (evita perfis "fantasmas" sem vínculo).
@@ -5362,15 +5398,12 @@ async function criarNovoPerfilFromSwitch() {
     // sempre via player do KP, mas existe uma conta de verdade no Supabase
     // Auth por trás, evitando que chat e outras funções com auth.uid() quebrem.
     const generatedPassword = generateSecurePassword();
+    const authUid = await pgCreateAuthForProfile(username, generatedPassword);
     const { data: newUser, error: insErr } = await db.from('users').insert({
+      ...(authUid ? { id: authUid } : {}),
       username, name: username, rpg: 'kingdom_platinum', pronoun, password_plain: generatedPassword
     }).select('*').single();
     if (insErr || !newUser) throw new Error(insErr?.message || 'Erro ao criar perfil.');
-
-    try {
-      const { error: signUpErr } = await db.auth.signUp({ email: username + '@pokegram.app', password: generatedPassword });
-      if (signUpErr) console.error('[criarNovoPerfilFromSwitch] falha ao criar conta de Auth', signUpErr);
-    } catch (e) { console.error('[criarNovoPerfilFromSwitch] erro inesperado ao criar conta de Auth', e); }
 
     // Vínculo com o player do KP é obrigatório: se falhar, desfaz o perfil
     // pra não deixar um perfil "fantasma" sem vínculo ocupando o username.
@@ -5805,6 +5838,19 @@ function pgPushOptedOut() {
   try { return localStorage.getItem('pg_push_optout') === '1'; } catch (e) { return false; }
 }
 
+// Guarda qual inscrição deste aparelho já foi gravada no servidor (por perfil),
+// para a tela não mostrar "Ativadas" quando só o navegador se inscreveu.
+function pgPushRegGet(uid) {
+  try { return localStorage.getItem('pg_push_reg:' + uid) || ''; } catch (e) { return ''; }
+}
+function pgPushRegSet(uid, endpoint) {
+  try {
+    if (!uid) return;
+    if (endpoint) localStorage.setItem('pg_push_reg:' + uid, endpoint);
+    else localStorage.removeItem('pg_push_reg:' + uid);
+  } catch (e) {}
+}
+
 function pgPushSupported() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
@@ -5827,7 +5873,7 @@ async function pgPushSync(user) {
       p_subscription: json,
       p_user_agent: (navigator.userAgent || '').slice(0, 200)
     });
-    if (!error) { window._pgPushSyncedAt = Date.now(); window._pgPushErr = ''; return true; }
+    if (!error) { window._pgPushSyncedAt = Date.now(); window._pgPushErr = ''; pgPushRegSet(user && user.id, json.endpoint); return true; }
     window._pgPushErr = error.message || String(error);
     console.warn('[push] register_push_device:', error.message);
     await new Promise(r => setTimeout(r, 3000));
@@ -5842,6 +5888,7 @@ async function pgPushUnregister() {
     const reg = await navigator.serviceWorker.getRegistration('/sw.js') || await navigator.serviceWorker.getRegistration();
     const sub = reg && await reg.pushManager.getSubscription();
     if (!sub) return;
+    pgPushRegSet(currentUser && currentUser.id, '');
     await db.rpc('unregister_push_device', { p_endpoint: sub.endpoint });
     await sub.unsubscribe().catch(() => {});
   } catch (e) { console.warn('[push] unregister:', e); }
@@ -12316,7 +12363,9 @@ async function epPushRefresh() {
   const st  = document.getElementById('ep-push-status');
   const btn = document.getElementById('ep-push-btn');
   if (!row || !st || !btn) return;
-  btn.disabled = false; btn.style.opacity = '';
+  btn.disabled = false;
+  btn.classList.remove('is-on');
+  row.classList.remove('is-on');
   if (!pgPushSupported()) {
     st.textContent = 'Este navegador não suporta notificações. No iPhone, instale o app na tela inicial.';
     btn.style.display = 'none';
@@ -12328,31 +12377,38 @@ async function epPushRefresh() {
     btn.style.display = 'none';
     return;
   }
-  let active = false;
+  let hasSub = false, registered = false;
   if (Notification.permission === 'granted' && !pgPushOptedOut()) {
     try {
       const reg = await navigator.serviceWorker.getRegistration('/sw.js') || await navigator.serviceWorker.getRegistration();
-      active = !!(reg && await reg.pushManager.getSubscription());
+      const sub = reg && await reg.pushManager.getSubscription();
+      hasSub = !!sub;
+      registered = !!sub && !!currentUser && pgPushRegGet(currentUser.id) === sub.endpoint;
     } catch (e) {}
   }
-  if (active) {
+  if (registered) {
     st.textContent = 'Ativadas neste dispositivo: curtidas, comentários e mensagens.';
     btn.textContent = 'Desativar';
-    btn.style.background = '#8e8e8e';
+    btn.classList.add('is-on');
+    row.classList.add('is-on');
+  } else if (hasSub) {
+    st.textContent = 'Falta concluir a ativação neste dispositivo. Toque em Ativar.';
+    btn.textContent = 'Ativar';
   } else {
     st.textContent = 'Desativadas neste dispositivo.';
     btn.textContent = 'Ativar';
-    btn.style.background = '';
   }
-  btn.dataset.active = active ? '1' : '';
+  btn.dataset.active = registered ? '1' : '';
 }
 
 async function epPushToggle() {
   const btn = document.getElementById('ep-push-btn');
   if (!btn || btn.disabled || !currentUser) return;
-  btn.disabled = true; btn.style.opacity = '.6';
+  const wasActive = btn.dataset.active === '1';
+  btn.disabled = true;
+  btn.textContent = wasActive ? 'Desativando…' : 'Ativando…';
   try {
-    if (btn.dataset.active === '1') {
+    if (wasActive) {
       await pgPushUnregister();
       try { localStorage.setItem('pg_push_optout', '1'); } catch (e) {}
       toast('Notificações desativadas neste dispositivo.');
