@@ -11104,9 +11104,14 @@ async function modalToggleLike(postId, btn) {
 
   if (!liked) {
     // Notifica dono se não for ele mesmo
-    const post = (appPosts || []).find(p => p.id === postId);
-    if (post && post.user_id && post.user_id !== currentUser.id) {
-      const { error: ne } = await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'like', post_id: postId });
+    // (o post pode não estar em appPosts: perfil, busca, link de notificação — então busca no banco)
+    let ownerId = (appPosts || []).find(p => p.id === postId)?.user_id;
+    if (!ownerId) {
+      const { data: pr } = await db.from('posts').select('user_id').eq('id', postId).maybeSingle();
+      ownerId = pr?.user_id;
+    }
+    if (ownerId && ownerId !== currentUser.id) {
+      const { error: ne } = await db.from('notifications').insert({ user_id: ownerId, actor_id: currentUser.id, type: 'like', post_id: postId });
       if (ne) console.error('notif like error:', ne);
     }
   } else {
