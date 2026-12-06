@@ -5824,7 +5824,7 @@ async function deleteComment(commentId, postId) {
 // ════════════════════════════════════════════════════════
 // PUSH NOTIFICATIONS
 // ════════════════════════════════════════════════════════
-const VAPID_PUBLIC_KEY = "BBumLFMgPViV5wyqTwKpgzAyj3_hYnJ4WmKOc11n-4GU5xfOLNhP-wiDbaaOhdb8-Jn_4m5Z3QRrwNzOa_c2tGY";
+const VAPID_PUBLIC_KEY = "BLN1IFRytMIElM2IwDqwvMtZzTkMemOpcE7VX1n2k5hwwxMe3MAO23kAaHWo7Xew34-YruSYXpCFy3DKW-vqyiA";
 const PUSH_ENDPOINT    = "https://cofqapsaxrqlmxzpzbkr.supabase.co/functions/v1/send-push";
 
 function urlBase64ToUint8Array(base64String) {
@@ -5859,6 +5859,13 @@ function pgPushSupported() {
 async function pgPushSync(user) {
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
+  // Inscrição criada com outra chave VAPID não serve mais: o serviço de push recusa o envio.
+  if (sub) {
+    const cur  = sub.options && sub.options.applicationServerKey;
+    const want = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+    const same = !!cur && cur.byteLength === want.length && new Uint8Array(cur).every((b, i) => b === want[i]);
+    if (!same) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  }
   if (!sub) {
     sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
