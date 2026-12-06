@@ -15125,7 +15125,7 @@ async function chatSendMessage() {
     console.error('[chatSendMessage] auth.getUser() no momento do erro:', authCheck);
     _chat.messages = _chat.messages.filter(m => m.id !== tempMsg.id);
     chatRenderMessages();
-    if (typeof showToast === 'function') showToast('Erro ao enviar mensagem.');
+    toast('Erro ao enviar: ' + (error.message || error.code || 'desconhecido'));
     return;
   }
   const idx = _chat.messages.findIndex(m => m.id === tempMsg.id);
@@ -15202,7 +15202,7 @@ async function chatSaveEdit(msg, content) {
     console.error('[chatSaveEdit]', error);
     msg.content = prev.content; msg.edited_at = prev.edited_at;
     chatRenderMessages();
-    toast('Não foi possível editar a mensagem.');
+    toast('Não foi possível editar: ' + (error ? (error.message || error.code) : 'o banco não permitiu a alteração (permissão/RLS)'));
   }
 }
 
