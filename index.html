@@ -2539,6 +2539,42 @@ a:focus, a:active,
 }
 .comments-close-desktop:hover { background: rgba(0,0,0,0.75); }
 
+/* Navegação entre fotos (perfil) */
+.comments-left-panel { position: relative; }
+.cm-nav-btn {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 6;
+  width: 34px; height: 34px; border-radius: 50%; border: none;
+  background: rgba(0,0,0,.45); color: #fff; font-size: 24px; line-height: 1;
+  align-items: center; justify-content: center; cursor: pointer; padding: 0 0 3px;
+}
+.cm-nav-btn:hover { background: rgba(0,0,0,.7); }
+.cm-nav-prev { left: 10px; }
+.cm-nav-next { right: 10px; }
+@keyframes cmSlideInRight { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes cmSlideInLeft  { from { transform: translateX(-40px); opacity: 0; } to { transform: none; opacity: 1; } }
+.cm-slide-in-right { animation: cmSlideInRight .22s ease-out; }
+.cm-slide-in-left  { animation: cmSlideInLeft  .22s ease-out; }
+
+/* Edição de comentário */
+.comment-edit-box { display:flex; gap:6px; align-items:center; margin-top:6px; flex-wrap:wrap; }
+.comment-edit-box input { flex:1; min-width:120px; border:1px solid var(--border,#dbdbdb); border-radius:8px; padding:6px 8px; font:inherit; font-size:13px; outline:none; }
+.comment-edit-box button { background:none; border:none; cursor:pointer; font:inherit; font-size:12px; font-weight:800; padding:4px 6px; }
+.comment-edit-save { color:#0095f6; }
+.comment-edit-cancel { color:#8e8e8e; }
+.comment-edited-tag { font-size:11px; color:#8e8e8e; margin-left:4px; }
+
+/* Chat: menu de mensagem */
+.chat-msg-menu-btn { display:none;background:none;border:none;cursor:pointer;color:#999;padding:4px 6px;align-self:center;border-radius:50%;font-size:16px;line-height:1;font-weight:900; }
+.chat-msg-menu-btn:hover { background:#f0f0f0;color:#333; }
+.chat-msg-row:hover .chat-msg-menu-btn { display:flex; }
+@media (hover: none) { .chat-msg-menu-btn { display:none !important; } .chat-reply-btn { display:flex; } .chat-bubble { -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; } }
+.chat-msg-menu { position:fixed; z-index:100000; background:#fff; border:1px solid var(--border,#dbdbdb); border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,.18); min-width:180px; overflow:hidden; font-family:'Nunito',sans-serif; }
+.chat-msg-menu button { display:block; width:100%; text-align:left; padding:11px 14px; border:none; background:none; cursor:pointer; font:inherit; font-size:13px; font-weight:700; color:var(--text,#262626); }
+.chat-msg-menu button:hover { background:#f5f5f5; }
+.chat-msg-menu button.danger { color:#e53935; }
+.chat-bubble-deleted { font-style:italic; opacity:.75; }
+.chat-edited-tag { font-style:italic; margin-left:4px; }
+
 /* Imagem preenche o painel esquerdo inteiro */
 .comments-post-image {
   flex: 1;
@@ -2729,6 +2765,8 @@ a:focus, a:active,
         <!-- Painel esquerdo: só imagem no desktop -->
         <div class="comments-left-panel" id="comments-post-side">
           <button class="comments-close-desktop" onclick="closeModal('modal-comments')">✕</button>
+          <button class="cm-nav-btn cm-nav-prev" id="cm-nav-prev" onclick="commentsNavGo(-1)" title="Foto anterior" style="display:none">‹</button>
+          <button class="cm-nav-btn cm-nav-next" id="cm-nav-next" onclick="commentsNavGo(1)" title="Próxima foto" style="display:none">›</button>
           <!-- Imagem desktop: fica aqui no desktop, hidden no mobile -->
           <div class="comments-post-image comments-image-desktop" id="comments-post-image-desktop"></div>
         </div>
@@ -5724,6 +5762,9 @@ async function deleteComment(commentId, postId) {
     .eq('post_id', postId)
     .eq('actor_id', currentUser.id);
   document.getElementById('comment-item-' + commentId)?.remove();
+  delete _commentsById[commentId];
+  const _cl = document.getElementById('comments-list');
+  if (_cl && !_cl.querySelector('.comment-item')) _cl.innerHTML = COMMENTS_EMPTY_HTML;
   toast('Comentário apagado.');
 }
 
@@ -9907,6 +9948,11 @@ let appPosts    = [];
 let appUsers    = {};   // cache username → user
 let followState = {};
 let currentCommentPostId = null;
+let _commentsNav = null;          // { ids:[...], idx } — navegação entre fotos ao abrir pelo perfil
+let _commentsOpenToken = 0;       // evita corrida ao trocar de foto rápido
+let _commentsSlideDir = 0;        // -1 / +1 → animação do slide
+let _commentsById = {};           // cache id → comentário (para editar)
+let _commentsColorMap = {};       // username → cor (menções)
 let selectedPostEmoji    = null;
 let currentViewHistory   = ['feed'];
 
@@ -10484,7 +10530,7 @@ function buildPostHTML(p, liked, likeCount, commentCount, lastComment) {
     : '';
 
   return `
-<div class="post-card" id="post-${p.id}">
+<div class="post-card" id="post-${p.id}" data-comment-count="${commentCount}">
   <div class="post-header">
     <div onclick="showUserProfile('${author.username}')" style="cursor:pointer">${avatarHTML(author, 32, 'border:1px solid #dbdbdb')}</div>
     <div class="post-header-info">
@@ -10687,7 +10733,60 @@ async function toggleLike(postId, btn) {
 }
 
 // ── Comments ──────────────────────────────────────────────
-async function openComments(postId) {
+function openProfilePost(userId, postId) {
+  const thumbs = [...document.querySelectorAll('#prof-panel-posts-' + userId + ' .profile-thumb[data-post-id]')];
+  const ids = thumbs.map(t => t.dataset.postId);
+  const idx = ids.indexOf(String(postId));
+  openComments(postId, { nav: ids.length > 1 && idx >= 0 ? { ids, idx } : null });
+}
+
+function commentsNavGo(dir) {
+  if (!_commentsNav) return;
+  const ni = _commentsNav.idx + dir;
+  if (ni < 0 || ni >= _commentsNav.ids.length) return;
+  _commentsNav.idx = ni;
+  _commentsSlideDir = dir;
+  openComments(_commentsNav.ids[ni], { keepNav: true });
+}
+
+function commentsNavUpdateUI() {
+  const prev = document.getElementById('cm-nav-prev');
+  const next = document.getElementById('cm-nav-next');
+  const n = _commentsNav;
+  if (prev) prev.style.display = (n && n.idx > 0) ? 'flex' : 'none';
+  if (next) next.style.display = (n && n.idx < n.ids.length - 1) ? 'flex' : 'none';
+}
+
+// Swipe (touch) nas imagens do modal + setas do teclado
+(function initCommentsSwipe() {
+  let sx = 0, sy = 0, tracking = false;
+  document.addEventListener('touchstart', e => {
+    if (!_commentsNav) return;
+    if (!e.target.closest('.comments-post-image')) { tracking = false; return; }
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; tracking = true;
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!tracking || !_commentsNav) return;
+    tracking = false;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.5) commentsNavGo(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  document.addEventListener('keydown', e => {
+    if (!_commentsNav) return;
+    if (document.getElementById('modal-comments')?.classList.contains('hidden')) return;
+    const t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (e.key === 'ArrowRight') { e.preventDefault(); commentsNavGo(1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); commentsNavGo(-1); }
+  });
+})();
+
+async function openComments(postId, opts) {
+  opts = opts || {};
+  if (opts.nav !== undefined) _commentsNav = opts.nav;
+  else if (!opts.keepNav) _commentsNav = null;
+  if (!opts.keepNav) _commentsSlideDir = 0;
+  const _tok = ++_commentsOpenToken;
   currentCommentPostId = postId;
 
   // Se o modal de thread de pokeet estiver aberto, fecha antes de abrir o post
@@ -10708,6 +10807,7 @@ async function openComments(postId) {
       .maybeSingle();
     post = data;
   }
+  if (_tok !== _commentsOpenToken) return;
 
   if (!post) { openModal('modal-comments'); return; }
 
@@ -10852,6 +10952,18 @@ async function openComments(postId) {
 
   _replyToCommentId = null; // limpa reply ao abrir novo modal
   openModal('modal-comments');
+  commentsNavUpdateUI();
+  if (_commentsSlideDir) {
+    const cls = _commentsSlideDir > 0 ? 'cm-slide-in-right' : 'cm-slide-in-left';
+    ['comments-post-image', 'comments-post-image-desktop'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.remove('cm-slide-in-right', 'cm-slide-in-left');
+      void el.offsetWidth;
+      el.classList.add(cls);
+    });
+    _commentsSlideDir = 0;
+  }
 }
 
 // ── Helpers do modal de post ─────────────────────────────
@@ -11149,6 +11261,46 @@ async function svcSend(toUsername, postId, encodedUrl) {
   if (peerUser) { await openChatPanel(); await chatOpenWindow(peerUser); }
 }
 
+function commentTextHTML(c) {
+  const txt = c.text || '';
+  const m = txt.match(/^@(\S+)\s*/);
+  if (!m) return esc(txt);
+  const mentionUser = m[1];
+  const color = _commentsColorMap[mentionUser] || '#43a047';
+  return `<span style="color:${color};font-weight:700;cursor:pointer" onclick="showUserProfile('${esc(mentionUser)}')">@${esc(mentionUser)}</span> ${esc(txt.slice(m[0].length))}`;
+}
+
+function buildCommentHTML(c, isReply, rootId) {
+  const u = c.users || { username: '?', color: '#999' };
+  const isMine = c.user_id === currentUser.id;
+  const likes = c.likes || 0;
+  const avatarSize = isReply ? '28px' : '34px';
+  const indent = isReply ? 'margin-left:44px;' : '';
+  const replyTarget = isReply ? (rootId || c.reply_to_id) : c.id;
+  _commentsById[c.id] = c;
+
+  return `
+      <div class="comment-item${isReply ? ' comment-reply' : ''}" id="comment-item-${c.id}" style="${indent}">
+        ${isReply ? '<div style="position:absolute;left:-22px;top:14px;width:14px;height:14px;border-left:1.5px solid #ddd;border-bottom:1.5px solid #ddd;border-radius:0 0 0 6px"></div>' : ''}
+        <div class="comment-avatar" style="width:${avatarSize};height:${avatarSize};min-width:${avatarSize};background:${u.avatar_url?'transparent':(u.color||'#999')};overflow:hidden">${u.avatar_url?`<img src="${u.avatar_url}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:initials(u.username)}</div>
+        <div class="comment-body">
+          <strong onclick="showUserProfile('${esc(u.username)}')" style="cursor:pointer;color:${currentUser.color||'#262626'}">${esc(u.username)}</strong><span id="comment-text-${c.id}"> ${commentTextHTML(c)}</span>
+          <div class="comment-actions">
+            <span class="comment-time">${fmtTimeAgo(c.created_at)}</span>${c.edited_at ? '<span class="comment-edited-tag" id="comment-edited-' + c.id + '">· editado</span>' : ''}
+            <button class="comment-action-btn" onclick="replyToComment('${esc(u.username)}','${replyTarget}')">Responder</button>
+            ${isMine ? `<button class="comment-action-btn" onclick="startEditComment('${c.id}')">Editar</button>` : ''}
+            ${isMine ? `<button class="comment-action-btn comment-action-delete" onclick="deleteComment('${c.id}','${c.post_id}')">Apagar</button>` : ''}
+          </div>
+        </div>
+        <button class="comment-like-btn" id="clbtn-${c.id}" onclick="toggleCommentLike('${c.id}',this)" title="Curtir comentário">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
+          ${likes > 0 ? `<span class="comment-like-count">${likes}</span>` : ''}
+        </button>
+      </div>`;
+}
+
+const COMMENTS_EMPTY_HTML = '<div data-empty="1" style="text-align:center;padding:40px;color:#8e8e8e;font-size:14px">Nenhum comentário ainda.<br>Seja o primeiro! 🎤</div>';
+
 async function renderCommentsList(postId) {
   const list = document.getElementById('comments-list');
   if (!list) return;
@@ -11158,74 +11310,131 @@ async function renderCommentsList(postId) {
     .eq('post_id', postId)
     .order('created_at', { ascending: true });
 
+  // Se o usuário já trocou de post enquanto carregava, descarta
+  if (postId !== currentCommentPostId) return;
+
+  _commentsById = {};
   if (!comments || !comments.length) {
-    list.innerHTML = '<div style="text-align:center;padding:40px;color:#8e8e8e;font-size:14px">Nenhum comentário ainda.<br>Seja o primeiro! 🎤</div>';
+    list.innerHTML = COMMENTS_EMPTY_HTML;
     return;
   }
 
   // Mapa username → cor para colorir @mentions
-  const userColorMap = {};
-  userColorMap[currentUser.username] = currentUser.color || '#e53935';
+  _commentsColorMap = {};
+  _commentsColorMap[currentUser.username] = currentUser.color || '#e53935';
   comments.forEach(c => {
     const u = c.users || {};
-    if (u.username && u.color) userColorMap[u.username] = u.color;
+    if (u.username && u.color) _commentsColorMap[u.username] = u.color;
   });
 
-  // Separa raízes e replies usando reply_to_id (com fallback para detecção por @texto)
-  const roots   = [];
+  // Separa raízes e replies usando reply_to_id
+  const roots = [];
   const replyMap = {}; // parentId → [replies]
   comments.forEach(c => {
-    const parentId = c.reply_to_id || null;
-    if (parentId) {
-      if (!replyMap[parentId]) replyMap[parentId] = [];
-      replyMap[parentId].push(c);
+    if (c.reply_to_id) {
+      (replyMap[c.reply_to_id] = replyMap[c.reply_to_id] || []).push(c);
     } else {
       roots.push(c);
     }
   });
 
-  function renderComment(c, isReply) {
-    const u = c.users || { username: '?', color: '#999' };
-    const canDelete = c.user_id === currentUser.id;
-    const likes = c.likes || 0;
+  list.innerHTML = roots.map(root => {
+    const children = (replyMap[root.id] || []).map(r => buildCommentHTML(r, true, root.id)).join('');
+    return buildCommentHTML(root, false, root.id) + children;
+  }).join('');
+}
 
-    // @mention no texto (para exibição)
-    const replyMatch  = c.text.match(/^@(\S+)\s*/);
-    const mentionUser = replyMatch ? replyMatch[1] : null;
-    const bodyText    = replyMatch ? c.text.slice(replyMatch[0].length) : c.text;
-    const mentionColor = mentionUser ? (userColorMap[mentionUser] || '#43a047') : '#43a047';
+// Insere UM comentário novo na lista já renderizada (sem recarregar a lista inteira)
+function appendCommentToList(c) {
+  const list = document.getElementById('comments-list');
+  if (!list) return;
+  if (list.querySelector('[data-empty]')) list.innerHTML = '';
+  if (c.users?.username && c.users?.color) _commentsColorMap[c.users.username] = c.users.color;
+  const isReply = !!c.reply_to_id;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = buildCommentHTML(c, isReply, c.reply_to_id).trim();
+  const el = tmp.firstElementChild;
+  let anchor = isReply ? document.getElementById('comment-item-' + c.reply_to_id) : null;
+  if (anchor) {
+    while (anchor.nextElementSibling && anchor.nextElementSibling.classList.contains('comment-reply')) anchor = anchor.nextElementSibling;
+    anchor.after(el);
+  } else {
+    list.appendChild(el);
+  }
+  el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
 
-    const textHtml = mentionUser
-      ? `<span style="color:${mentionColor};font-weight:700;cursor:pointer" onclick="showUserProfile('${esc(mentionUser)}')">@${esc(mentionUser)}</span> ${esc(bodyText)}`
-      : esc(c.text);
+// ── Editar comentário ─────────────────────────────────────
+function startEditComment(id) {
+  const c = _commentsById[id];
+  const item = document.getElementById('comment-item-' + id);
+  const body = item?.querySelector('.comment-body');
+  if (!c || !body || body.querySelector('.comment-edit-box')) return;
+  const textEl = document.getElementById('comment-text-' + id);
+  const actions = body.querySelector('.comment-actions');
+  if (textEl) textEl.style.display = 'none';
+  if (actions) actions.style.display = 'none';
 
-    const avatarSize = isReply ? '28px' : '34px';
-    const indent     = isReply ? 'margin-left:44px;' : '';
+  const box = document.createElement('div');
+  box.className = 'comment-edit-box';
+  box.innerHTML = `<input type="text" maxlength="150" value="${esc(c.text)}">
+    <button class="comment-edit-save" type="button">Salvar</button>
+    <button class="comment-edit-cancel" type="button">Cancelar</button>`;
+  const input = box.querySelector('input');
+  box.querySelector('.comment-edit-save').onclick = () => saveEditComment(id);
+  box.querySelector('.comment-edit-cancel').onclick = () => cancelEditComment(id);
+  input.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); saveEditComment(id); }
+    else if (e.key === 'Escape') { e.preventDefault(); cancelEditComment(id); }
+  };
+  body.appendChild(box);
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
+}
 
-    return `
-      <div class="comment-item" id="comment-item-${c.id}" style="${indent}">
-        ${isReply ? '<div style="position:absolute;left:-22px;top:14px;width:14px;height:14px;border-left:1.5px solid #ddd;border-bottom:1.5px solid #ddd;border-radius:0 0 0 6px"></div>' : ''}
-        <div class="comment-avatar" style="width:${avatarSize};height:${avatarSize};min-width:${avatarSize};background:${u.avatar_url?'transparent':(u.color||'#999')};overflow:hidden">${u.avatar_url?`<img src="${u.avatar_url}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`:initials(u.username)}</div>
-        <div class="comment-body">
-          <strong onclick="showUserProfile('${esc(u.username)}')" style="cursor:pointer;color:${currentUser.color||'#262626'}">${esc(u.username)}</strong><span> ${textHtml}</span>
-          <div class="comment-actions">
-            <span class="comment-time">${fmtTimeAgo(c.created_at)}</span>
-            <button class="comment-action-btn" onclick="replyToComment('${esc(u.username)}','${c.id}')">Responder</button>
-            ${canDelete ? `<button class="comment-action-btn comment-action-delete" onclick="deleteComment('${c.id}','${c.post_id}')">Apagar</button>` : ''}
-          </div>
-        </div>
-        <button class="comment-like-btn" id="clbtn-${c.id}" onclick="toggleCommentLike('${c.id}',this)" title="Curtir comentário">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z"/></svg>
-          ${likes > 0 ? `<span class="comment-like-count">${likes}</span>` : ''}
-        </button>
-      </div>`;
+function cancelEditComment(id) {
+  const body = document.querySelector('#comment-item-' + id + ' .comment-body');
+  if (!body) return;
+  body.querySelector('.comment-edit-box')?.remove();
+  const textEl = document.getElementById('comment-text-' + id);
+  const actions = body.querySelector('.comment-actions');
+  if (textEl) textEl.style.display = '';
+  if (actions) actions.style.display = '';
+}
+
+async function saveEditComment(id) {
+  const c = _commentsById[id];
+  const box = document.querySelector('#comment-item-' + id + ' .comment-edit-box');
+  if (!c || !box || box.dataset.saving) return;
+  const text = box.querySelector('input').value.trim();
+  if (!text) { toast('O comentário não pode ficar vazio.'); return; }
+  if (text === c.text) { cancelEditComment(id); return; }
+
+  box.dataset.saving = '1';
+  const now = new Date().toISOString();
+  let usedEditedAt = true;
+  let { data, error } = await db.from('comments').update({ text, edited_at: now }).eq('id', id).eq('user_id', currentUser.id).select('id');
+  if (error && /edited_at/i.test(error.message || '')) {
+    usedEditedAt = false; // coluna ainda não existe: salva só o texto
+    ({ data, error } = await db.from('comments').update({ text }).eq('id', id).eq('user_id', currentUser.id).select('id'));
+  }
+  delete box.dataset.saving;
+  if (error || !data || !data.length) {
+    console.error('[saveEditComment]', error);
+    toast('Não foi possível editar o comentário.');
+    return;
   }
 
-  // Renderiza cada raiz seguida de seus replies
-  list.innerHTML = roots.map(root => {
-    const children = (replyMap[root.id] || []).map(r => renderComment(r, true)).join('');
-    return renderComment(root, false) + children;
-  }).join('');
+  c.text = text;
+  if (usedEditedAt) c.edited_at = now;
+  const textEl = document.getElementById('comment-text-' + id);
+  if (textEl) textEl.innerHTML = ' ' + commentTextHTML(c);
+  if (usedEditedAt && !document.getElementById('comment-edited-' + id)) {
+    const t = document.querySelector('#comment-item-' + id + ' .comment-time');
+    if (t) t.insertAdjacentHTML('afterend', '<span class="comment-edited-tag" id="comment-edited-' + id + '">· editado</span>');
+  }
+  cancelEditComment(id);
+  toast('Comentário editado.');
 }
 
 // ID do comentário pai sendo respondido (null = comentário raiz)
@@ -11279,39 +11488,108 @@ async function toggleCommentLike(commentId, btn) {
   }
 }
 
+let _submittingComment = false;
 async function submitComment() {
+  if (_submittingComment) return;
   const input = document.getElementById('new-comment');
   const text  = input?.value.trim();
   if (!text) return;
 
+  const postId = currentCommentPostId;
   // Inclui reply_to_id se estiver respondendo a um comentário específico
-  const payload = { post_id: currentCommentPostId, user_id: currentUser.id, text };
+  const payload = { post_id: postId, user_id: currentUser.id, text };
   if (_replyToCommentId) payload.reply_to_id = _replyToCommentId;
 
-  await db.from('comments').insert(payload);
+  _submittingComment = true;
+  const prevReply = _replyToCommentId;
   input.value = '';
-  _replyToCommentId = null; // limpa o reply target após envio
-  await renderCommentsList(currentCommentPostId);
-  toast('Comentário publicado!');
-  const { data: post } = await db.from('posts').select('user_id').eq('id', currentCommentPostId).maybeSingle();
-  if (post && post.user_id !== currentUser.id) {
-    await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'comment', post_id: currentCommentPostId, comment_text: text });
+  _replyToCommentId = null;
+  try {
+    const { data: created, error } = await db.from('comments')
+      .insert(payload)
+      .select('*, users(username, color, avatar_url)')
+      .single();
+    if (error || !created) {
+      console.error('[submitComment]', error);
+      input.value = text; _replyToCommentId = prevReply;
+      toast('Erro ao publicar o comentário.');
+      return;
+    }
+    // Se o usuário trocou de foto durante o envio, não mexe na lista atual
+    if (postId === currentCommentPostId) {
+      if (!created.users) created.users = { username: currentUser.username, color: currentUser.color, avatar_url: currentUser.avatar_url };
+      appendCommentToList(created);
+    }
+    toast('Comentário publicado!');
+
+    const { data: post } = await db.from('posts').select('user_id').eq('id', postId).maybeSingle();
+    if (post && post.user_id !== currentUser.id) {
+      await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'comment', post_id: postId, comment_text: text });
+    }
+  } finally {
+    _submittingComment = false;
   }
+}
+
+// Atualiza só o card do post no feed (contador + prévia), sem re-renderizar o feed todo
+function updatePostCardAfterComment(postId, c) {
+  const card = document.getElementById('post-' + postId);
+  if (!card) return;
+  const n = (parseInt(card.dataset.commentCount || '0', 10) || 0) + 1;
+  card.dataset.commentCount = String(n);
+
+  let viewAll = card.querySelector('.post-view-comments');
+  if (n > 1) {
+    if (!viewAll) {
+      viewAll = document.createElement('div');
+      viewAll.className = 'post-view-comments';
+      viewAll.setAttribute('onclick', `openComments('${postId}')`);
+      const anchor = card.querySelector('.post-comment-preview') || card.querySelector('.post-timestamp');
+      if (anchor) anchor.before(viewAll);
+    }
+    viewAll.textContent = `Ver todos os ${n} comentários`;
+  }
+
+  const html = `<span class="cap-user" onclick="showUserProfile('${esc(currentUser.username)}'); event.stopPropagation()" style="cursor:pointer;color:${currentUser.color||'#262626'}">${esc(currentUser.username)}</span>
+        <span>${formatCaption(esc(c.text || ''))}</span>`;
+  let prev = card.querySelector('.post-comment-preview');
+  if (!prev) {
+    prev = document.createElement('div');
+    prev.className = 'post-comment-preview';
+    const anchor = card.querySelector('.post-timestamp');
+    if (anchor) anchor.before(prev); else card.appendChild(prev);
+  }
+  prev.innerHTML = html;
 }
 
 async function submitInlineComment(postId) {
   const input = document.getElementById('inline-comment-' + postId);
   const text = input?.value.trim();
-  if (!text) return;
-  await db.from('comments').insert({ post_id: postId, user_id: currentUser.id, text });
+  if (!text || input.dataset.sending) return;
+  input.dataset.sending = '1';
   input.value = '';
   document.getElementById('inline-send-' + postId)?.classList.remove('ready');
-  toast('Comentário publicado!');
-  const { data: post } = await db.from('posts').select('user_id').eq('id', postId).maybeSingle();
-  if (post && post.user_id !== currentUser.id) {
-    await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'comment', post_id: postId, comment_text: text });
+  try {
+    const { data: created, error } = await db.from('comments')
+      .insert({ post_id: postId, user_id: currentUser.id, text })
+      .select('id, text')
+      .single();
+    if (error) {
+      console.error('[submitInlineComment]', error);
+      input.value = text;
+      document.getElementById('inline-send-' + postId)?.classList.add('ready');
+      toast('Erro ao publicar o comentário.');
+      return;
+    }
+    updatePostCardAfterComment(postId, { text });
+    toast('Comentário publicado!');
+    const { data: post } = await db.from('posts').select('user_id').eq('id', postId).maybeSingle();
+    if (post && post.user_id !== currentUser.id) {
+      await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'comment', post_id: postId, comment_text: text });
+    }
+  } finally {
+    delete input.dataset.sending;
   }
-  await renderPosts();
 }
 
 // ── Aside ─────────────────────────────────────────────────
@@ -11697,7 +11975,7 @@ function buildProfileHTML(u, userPosts, followers, following, isMe) {
       <div id="prof-panel-posts-${u.id}" class="profile-grid" style="${u.is_pokeet_secondary ? 'display:none' : ''}">
         ${postCount
           ? userPosts.map(p => `
-              <div class="profile-thumb" style="background:${p.bg||'#eee'}" onclick="openComments('${p.id}')">
+              <div class="profile-thumb" data-post-id="${p.id}" style="background:${p.bg||'#eee'}" onclick="openProfilePost('${u.id}','${p.id}')">
                 ${p.image_url
                   ? `<img src="${p.image_url}" style="width:100%;height:100%;object-fit:cover;display:block">`
                   : `<span>${p.emoji||'📸'}</span>`}
@@ -13594,6 +13872,7 @@ function closeModal(id) {
   document.body.style.overflow = '';
   // Ao fechar o modal de comentários, restaura a URL anterior
   if (id === 'modal-comments') {
+    _commentsNav = null;
     const path = window.location.pathname;
     if (path.includes('/post/')) {
       history.pushState(null, '', path.replace(/[/]post[/][^/]+$/, '') || '/');
@@ -14304,6 +14583,7 @@ const _chat = {
   realtimeSub:   null,
   loadingConvos: false,
   replyTo:       null,
+  editing:       null,
 };
 
 function _chatAvatarHTML(user, size) {
@@ -14327,6 +14607,13 @@ function _chatFormatTime(ts) {
   if (diffH   < 24) return diffH + 'h';
   if (diffD   < 7)  return diffD + 'd';
   return d.toLocaleDateString('pt-BR', { day:'2-digit', month:'2-digit' });
+}
+
+const _CHAT_DELETED_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:4px;flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>';
+
+function _chatHiddenForMe(m) {
+  if (!currentUser) return false;
+  return m.sender_id === currentUser.username ? !!m.deleted_by_sender : !!m.deleted_by_receiver;
 }
 
 function _chatMsgTime(ts) {
@@ -14386,6 +14673,7 @@ async function chatLoadConversations() {
 
     const convMap = {};
     for (const m of (msgs || [])) {
+      if (_chatHiddenForMe(m)) continue;
       const peer = m.sender_id === currentUser.username ? m.receiver_id : m.sender_id;
       if (!convMap[peer]) convMap[peer] = { peer, lastMsg: m, unread: 0 };
       if (!m.read && m.receiver_id === currentUser.username) convMap[peer].unread++;
@@ -14415,7 +14703,8 @@ async function chatLoadConversations() {
       u.display_name = u.display_name || u.name || u.username;
       const name = u.display_name || u.username;
       const isMe = conv.lastMsg.sender_id === currentUser.username;
-      const rawContent = conv.lastMsg.meta_type === 'story_reply'  ? `💬 Story: ${conv.lastMsg.content||''}` :
+      const rawContent = conv.lastMsg.deleted_at ? 'Mensagem apagada' :
+                         conv.lastMsg.meta_type === 'story_reply'  ? `💬 Story: ${conv.lastMsg.content||''}` :
                          conv.lastMsg.meta_type === 'post_share'   ? '📤 Post compartilhado' :
                          conv.lastMsg.meta_type === 'pokeet_share' ? '💭 Pokeet encaminhado' :
                          conv.lastMsg.content;
@@ -14427,7 +14716,7 @@ async function chatLoadConversations() {
         _chatAvatarHTML(u, 42) +
         '<div class="chat-convo-info">' +
           '<div class="chat-convo-name">'+_escHtml(name)+'</div>' +
-          '<div class="chat-convo-preview'+(conv.unread>0?' unread':'')+'">'+_escHtml(preview.substring(0,40))+(preview.length>40?'…':'')+'</div>' +
+          '<div class="chat-convo-preview'+(conv.unread>0?' unread':'')+'">'+(conv.lastMsg.deleted_at ? (isMe ? 'Você: ' : '') + _CHAT_DELETED_SVG + 'Mensagem apagada' : _escHtml(preview.substring(0,40))+(preview.length>40?'…':''))+'</div>' +
         '</div>' +
         '<div class="chat-convo-meta">' +
           '<span class="chat-convo-time">'+_chatFormatTime(conv.lastMsg.created_at)+'</span>' +
@@ -14495,14 +14784,15 @@ function chatRenderMessages() {
   const container = document.getElementById('chat-messages');
   if (!container) return;
 
-  if (_chat.messages.length === 0) {
+  const visible = _chat.messages.filter(m => !_chatHiddenForMe(m));
+  if (visible.length === 0) {
     container.innerHTML = '<div class="chat-empty"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg><div>Comece a conversa!</div></div>';
     return;
   }
 
   container.innerHTML = '';
   let lastDate = '';
-  for (const msg of _chat.messages) {
+  for (const msg of visible) {
     const isSent = msg.sender_id === currentUser.username;
 
     // Separador de data
@@ -14529,7 +14819,7 @@ function chatRenderMessages() {
     const mtype = msg.meta_type || '';
 
     // preview de reply
-    if (msg.reply_to_id) {
+    if (msg.reply_to_id && !msg.deleted_at) {
       const isSent = msg.sender_id === currentUser.username;
       const replyDiv = document.createElement('div');
       replyDiv.style.cssText = `display:flex;flex-direction:column;gap:2px;margin:-8px -12px 8px -12px;padding:7px 12px 8px;background:${isSent ? 'rgba(0,0,0,0.22)' : 'rgba(0,0,0,0.10)'};border-radius:14px 14px 0 0;border-bottom:1px solid ${isSent ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.08)'};cursor:pointer`;
@@ -14543,7 +14833,10 @@ function chatRenderMessages() {
       bubble.appendChild(replyDiv);
     }
 
-    if (mtype === 'story_reply') {
+    if (msg.deleted_at) {
+      bubble.classList.add('chat-bubble-deleted');
+      bubble.innerHTML = _CHAT_DELETED_SVG + 'Mensagem apagada';
+    } else if (mtype === 'story_reply') {
       bubble.className += ' chat-bubble-rich';
       const storyDiv = document.createElement('div');
       const isEmoji = msg.content && /^\p{Emoji}/u.test(msg.content.trim()) && msg.content.trim().length <= 4;
@@ -14601,7 +14894,7 @@ function chatRenderMessages() {
 
     const time = document.createElement('div');
     time.className = 'chat-msg-time';
-    time.textContent = _chatMsgTime(msg.created_at);
+    time.textContent = _chatMsgTime(msg.created_at) + ((msg.edited_at && !msg.deleted_at) ? ' · editada' : '');
 
     // monta hierarquia: wrap → bubble + time
     wrap.appendChild(bubble);
@@ -14614,7 +14907,44 @@ function chatRenderMessages() {
     replyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 00-4-4H4"/></svg>';
     replyBtn.onclick = () => chatSetReply(msg);
     row.appendChild(wrap);
-    row.appendChild(replyBtn);
+    if (!msg.deleted_at) row.appendChild(replyBtn);
+
+    // botão ⋯ (editar / apagar)
+    if (!String(msg.id).startsWith('temp_')) {
+      const menuBtn = document.createElement('button');
+      menuBtn.className = 'chat-msg-menu-btn';
+      menuBtn.title = 'Opções';
+      menuBtn.textContent = '⋯';
+      menuBtn.onclick = (e) => { e.stopPropagation(); chatOpenMsgMenu(msg, menuBtn); };
+      row.appendChild(menuBtn);
+      bubble.addEventListener('contextmenu', (e) => { e.preventDefault(); chatOpenMsgMenu(msg, bubble); });
+      // Celular: toque (texto simples) ou segurar (qualquer mensagem) abre o menu
+      const isTouch = window.matchMedia('(hover: none)').matches;
+      if (isTouch) {
+        const isRich = !!msg.meta_type && !msg.deleted_at;
+        let lpTimer = null;
+        const clearLp = () => { clearTimeout(lpTimer); lpTimer = null; };
+        bubble.addEventListener('touchstart', () => {
+          clearLp();
+          lpTimer = setTimeout(() => {
+            lpTimer = null;
+            _chat.suppressClick = true;
+            if (navigator.vibrate) try { navigator.vibrate(15); } catch(_) {}
+            chatOpenMsgMenu(msg, bubble);
+          }, 450);
+        }, { passive: true });
+        bubble.addEventListener('touchmove', clearLp, { passive: true });
+        bubble.addEventListener('touchcancel', clearLp, { passive: true });
+        bubble.addEventListener('touchend', () => { clearLp(); setTimeout(() => { _chat.suppressClick = false; }, 600); }, { passive: true });
+        if (!isRich) {
+          bubble.addEventListener('click', (e) => {
+            if (_chat.suppressClick) return;
+            e.stopPropagation();
+            chatOpenMsgMenu(msg, bubble);
+          });
+        }
+      }
+    }
     container.appendChild(row);
   }
   container.scrollTop = container.scrollHeight;
@@ -14653,6 +14983,7 @@ async function sharePostToChat(postId, authorUsername, imageUrl, caption) {
 
 // ── Enviar mensagem ──────────────────────────────────────
 function chatSetReply(msg) {
+  if (_chat.editing) { _chat.editing = null; const _i = document.getElementById('chat-msg-input'); if (_i) _i.value = ''; }
   _chat.replyTo = msg;
   const preview  = document.getElementById('chat-reply-preview');
   const nameEl   = document.getElementById('chat-reply-name');
@@ -14664,6 +14995,7 @@ function chatSetReply(msg) {
 }
 
 function chatCancelReply() {
+  if (_chat.editing) { _chat.editing = null; const _i = document.getElementById('chat-msg-input'); if (_i) _i.value = ''; }
   _chat.replyTo = null;
   const preview = document.getElementById('chat-reply-preview');
   if (preview) preview.style.display = 'none';
@@ -14674,6 +15006,15 @@ async function chatSendMessage() {
   const input   = document.getElementById('chat-msg-input');
   const content = input.value.trim();
   if (!content) return;
+
+  if (_chat.editing) {
+    const m = _chat.editing;
+    _chat.editing = null;
+    input.value = '';
+    chatCancelReply();
+    await chatSaveEdit(m, content);
+    return;
+  }
   input.value = '';
 
   const me = currentUser.username, peer = _chat.currentPeer.username;
@@ -14698,6 +15039,114 @@ async function chatSendMessage() {
   const idx = _chat.messages.findIndex(m => m.id === tempMsg.id);
   if (idx !== -1) _chat.messages[idx] = data;
   chatRenderMessages();
+}
+
+// ── Menu da mensagem: editar / apagar ────────────────────
+function chatCloseMsgMenu() {
+  document.getElementById('chat-msg-menu')?.remove();
+  document.removeEventListener('click', chatOutsideClick, true);
+}
+function chatOutsideClick(e) {
+  if (_chat.suppressClick) { _chat.suppressClick = false; e.stopPropagation(); e.preventDefault(); return; }
+  if (e.target.closest && e.target.closest('#chat-msg-menu')) return;
+  chatCloseMsgMenu();
+}
+
+function chatOpenMsgMenu(msg, anchor) {
+  chatCloseMsgMenu();
+  const isSent = msg.sender_id === currentUser.username;
+  const items = [];
+  if (isSent && !msg.deleted_at && !msg.meta_type) items.push({ label: 'Editar', fn: () => chatStartEdit(msg) });
+  items.push({ label: 'Apagar para mim', fn: () => chatDeleteForMe(msg) });
+  if (isSent && !msg.deleted_at) items.push({ label: 'Apagar para todos', fn: () => chatDeleteForAll(msg), danger: true });
+
+  const menu = document.createElement('div');
+  menu.id = 'chat-msg-menu';
+  menu.className = 'chat-msg-menu';
+  items.forEach(it => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = it.label;
+    if (it.danger) b.className = 'danger';
+    b.onclick = (e) => { e.stopPropagation(); chatCloseMsgMenu(); it.fn(); };
+    menu.appendChild(b);
+  });
+  document.body.appendChild(menu);
+
+  const r = anchor.getBoundingClientRect();
+  const w = menu.offsetWidth, h = menu.offsetHeight;
+  let left = isSent ? r.right - w : r.left;
+  left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+  let top = r.bottom + 4;
+  if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+  menu.style.left = left + 'px';
+  menu.style.top = top + 'px';
+  setTimeout(() => document.addEventListener('click', chatOutsideClick, true), 0);
+}
+
+function chatStartEdit(msg) {
+  _chat.replyTo = null;
+  _chat.editing = msg;
+  const input = document.getElementById('chat-msg-input');
+  const preview = document.getElementById('chat-reply-preview');
+  const nameEl = document.getElementById('chat-reply-name');
+  const textEl = document.getElementById('chat-reply-text');
+  if (preview) preview.style.display = 'flex';
+  if (nameEl) nameEl.textContent = 'Editando mensagem';
+  if (textEl) textEl.textContent = msg.content || '';
+  if (input) { input.value = msg.content || ''; input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+}
+
+async function chatSaveEdit(msg, content) {
+  if (content === msg.content) return;
+  const prev = { content: msg.content, edited_at: msg.edited_at };
+  const now = new Date().toISOString();
+  msg.content = content; msg.edited_at = now;
+  chatRenderMessages();
+
+  let { data, error } = await db.from('messages').update({ content, edited_at: now })
+    .eq('id', msg.id).eq('sender_id', currentUser.username).select('id');
+  if (error || !data || !data.length) {
+    console.error('[chatSaveEdit]', error);
+    msg.content = prev.content; msg.edited_at = prev.edited_at;
+    chatRenderMessages();
+    toast('Não foi possível editar a mensagem.');
+  }
+}
+
+async function chatDeleteForMe(msg) {
+  const isSent = msg.sender_id === currentUser.username;
+  const col = isSent ? 'deleted_by_sender' : 'deleted_by_receiver';
+  msg[col] = true;
+  chatRenderMessages();
+  const { data, error } = await db.from('messages').update({ [col]: true }).eq('id', msg.id).select('id');
+  if (error || !data || !data.length) {
+    console.error('[chatDeleteForMe]', error);
+    msg[col] = false;
+    chatRenderMessages();
+    toast('Não foi possível apagar a mensagem.');
+    return;
+  }
+  if (_chat.open) chatLoadConversations();
+}
+
+async function chatDeleteForAll(msg) {
+  if (!confirm('Apagar esta mensagem para todos?')) return;
+  const prev = { content: msg.content, deleted_at: msg.deleted_at, meta_img: msg.meta_img, meta_caption: msg.meta_caption };
+  const now = new Date().toISOString();
+  msg.deleted_at = now; msg.content = ''; msg.meta_img = null; msg.meta_caption = null;
+  chatRenderMessages();
+  const { data, error } = await db.from('messages')
+    .update({ deleted_at: now, content: '', meta_img: null, meta_caption: null })
+    .eq('id', msg.id).eq('sender_id', currentUser.username).select('id');
+  if (error || !data || !data.length) {
+    console.error('[chatDeleteForAll]', error);
+    Object.assign(msg, prev);
+    chatRenderMessages();
+    toast('Não foi possível apagar a mensagem para todos.');
+    return;
+  }
+  if (_chat.open) chatLoadConversations();
 }
 
 // ── Marcar como lidas ────────────────────────────────────
@@ -14728,6 +15177,19 @@ function chatSubscribeRealtime() {
         _chatSetNavBadge(_chat.unreadCount + 1);
         if (_chat.open) chatLoadConversations();
       }
+    })
+    .on('postgres_changes', { event:'UPDATE', schema:'public', table:'messages', filter:'receiver_id=eq.'+currentUser.username }, payload => {
+      const msg = payload.new;
+      if (!(_chat.windowOpen && _chat.currentPeer?.username === msg.sender_id)) {
+        if (_chat.open && (msg.deleted_at || msg.edited_at)) chatLoadConversations();
+        return;
+      }
+      const i = _chat.messages.findIndex(m => m.id === msg.id);
+      if (i === -1) return;
+      const old = _chat.messages[i];
+      const changed = old.content !== msg.content || old.edited_at !== msg.edited_at || old.deleted_at !== msg.deleted_at;
+      _chat.messages[i] = { ...old, ...msg };
+      if (changed) chatRenderMessages();
     })
     .subscribe();
 }
