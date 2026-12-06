@@ -458,7 +458,9 @@ a:focus, a:active,
   max-width: 100%;
 }
 .chat-msg-row.sent  { flex-direction: row-reverse; }
-.chat-msg-row.received { flex-direction: row; }
+.chat-msg-row.received { flex-direction: row; position: relative; touch-action: pan-y; }
+.chat-swipe-hint { position:absolute; left:6px; top:50%; width:30px; height:30px; margin-top:-15px; border-radius:50%; background:rgba(0,0,0,.08); color:#555; display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); pointer-events:none; transition:opacity .12s, transform .12s, background .12s; }
+.chat-swipe-hint.on { background:var(--user-color,#e53935); color:#fff; }
 
 /* Mini avatar (só em mensagens recebidas) */
 .chat-msg-mini-avatar {
@@ -3123,6 +3125,7 @@ a:focus, a:active,
           <div class="ep-np-sub">Vale para as notificações push em todos os seus dispositivos.</div>
           <label class="ep-np-row"><span class="ep-np-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span><span class="ep-np-txt">Curtidas nas publicações</span><span class="ep-np-sw"><input type="checkbox" data-pref="like" checked><span></span></span></label>
           <label class="ep-np-row"><span class="ep-np-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span class="ep-np-txt">Comentários</span><span class="ep-np-sw"><input type="checkbox" data-pref="comment" checked><span></span></span></label>
+          <label class="ep-np-row"><span class="ep-np-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg></span><span class="ep-np-txt">Curtidas nos comentários</span><span class="ep-np-sw"><input type="checkbox" data-pref="comment_like" checked><span></span></span></label>
           <label class="ep-np-row"><span class="ep-np-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg></span><span class="ep-np-txt">Novos seguidores</span><span class="ep-np-sw"><input type="checkbox" data-pref="follow" checked><span></span></span></label>
           <label class="ep-np-row"><span class="ep-np-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" stroke-dasharray="3 3"/><path d="M12 16.5l-3.2-3.2a2.1 2.1 0 0 1 3-3l.2.2.2-.2a2.1 2.1 0 0 1 3 3z"/></svg></span><span class="ep-np-txt">Curtidas nos stories</span><span class="ep-np-sw"><input type="checkbox" data-pref="story_like" checked><span></span></span></label>
           <label class="ep-np-row"><span class="ep-np-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21a9 9 0 1 0-9-9c0 1.5.4 2.9 1 4l-1 5 5-1c1.1.6 2.5 1 4 1z"/><path d="M12 15.5l-2.6-2.6a1.7 1.7 0 0 1 2.4-2.4l.2.2.2-.2a1.7 1.7 0 0 1 2.4 2.4z"/></svg></span><span class="ep-np-txt">Curtidas nos Pokeets</span><span class="ep-np-sw"><input type="checkbox" data-pref="pokeet_like" checked><span></span></span></label>
@@ -11630,7 +11633,24 @@ async function toggleCommentLike(commentId, btn) {
   if (isLiked) {
     await db.from('comment_likes').delete().eq('comment_id', commentId).eq('user_id', currentUser.id);
   } else {
-    await db.from('comment_likes').insert({ comment_id: commentId, user_id: currentUser.id });
+    const { error: likeErr } = await db.from('comment_likes').insert({ comment_id: commentId, user_id: currentUser.id });
+    if (!likeErr) {
+      // avisa o autor do comentário (não notifica curtida no próprio comentário)
+      try {
+        const { data: cRow } = await db.from('comments').select('user_id, post_id').eq('id', commentId).maybeSingle();
+        if (cRow && cRow.user_id && cRow.user_id !== currentUser.id) {
+          const { data: existingNotif } = await db.from('notifications')
+            .select('id').eq('type', 'comment_like').eq('actor_id', currentUser.id)
+            .eq('user_id', cRow.user_id).eq('post_id', cRow.post_id).maybeSingle();
+          if (!existingNotif) {
+            const { error: ne } = await db.from('notifications').insert({
+              user_id: cRow.user_id, actor_id: currentUser.id, type: 'comment_like', post_id: cRow.post_id, read: false
+            });
+            if (ne) console.warn('[comment_like] notificação não gravada:', ne.message);
+          }
+        }
+      } catch (e) { console.warn('toggleCommentLike notif:', e); }
+    }
   }
 }
 
@@ -11671,6 +11691,20 @@ async function submitComment() {
     const { data: post } = await db.from('posts').select('user_id').eq('id', postId).maybeSingle();
     if (post && post.user_id !== currentUser.id) {
       await db.from('notifications').insert({ user_id: post.user_id, actor_id: currentUser.id, type: 'comment', post_id: postId, comment_text: text });
+    }
+
+    // resposta a um comentário: avisa também o autor do comentário respondido
+    // (se ele for o dono do post, já recebeu o aviso de comentário acima)
+    if (prevReply) {
+      try {
+        const { data: parent } = await db.from('comments').select('user_id').eq('id', prevReply).maybeSingle();
+        if (parent && parent.user_id && parent.user_id !== currentUser.id && (!post || parent.user_id !== post.user_id)) {
+          const { error: re } = await db.from('notifications').insert({
+            user_id: parent.user_id, actor_id: currentUser.id, type: 'comment_reply', post_id: postId, comment_text: text, read: false
+          });
+          if (re) console.warn('[comment_reply] notificação não gravada:', re.message);
+        }
+      } catch (e) { console.warn('submitComment reply notif:', e); }
     }
   } finally {
     _submittingComment = false;
@@ -12584,7 +12618,7 @@ document.addEventListener('click', e => {
 });
 
 // ── Preferências de notificação push (users.push_prefs jsonb; ausente = ligado) ──
-const EP_PREF_KEYS = ['like','comment','follow','story_like','pokeet_like','message'];
+const EP_PREF_KEYS = ['like','comment','comment_like','follow','story_like','pokeet_like','message'];
 async function epLoadNotifPrefs() {
   const boxes = document.querySelectorAll('#ep-notif-prefs input[data-pref]');
   boxes.forEach(b => b.checked = true);
@@ -14324,6 +14358,10 @@ async function renderNotifList() {
       : '';
     const msg = n.type === 'like'
       ? `<span style="font-weight:700">${esc(actor.username)}</span> curtiu sua publicação.`
+      : n.type === 'comment_reply'
+      ? `<span style="font-weight:700">${esc(actor.username)}</span> respondeu seu comentário: <span style="color:#555">${esc(n.comment_text || '')}</span>`
+      : n.type === 'comment_like'
+      ? `<span style="font-weight:700">${esc(actor.username)}</span> curtiu seu comentário.`
       : n.type === 'story_like'
       ? `<span style="font-weight:700">${esc(actor.username)}</span> curtiu seu story. ❤️`
       : n.type === 'pokeet_like'
@@ -14857,9 +14895,9 @@ if (typeof db !== 'undefined') loadFilters();
         <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15,18 9,12 15,6"/></svg>
       </button>
       <div class="chat-window-avatar" id="chat-win-avatar"
-        style="cursor:pointer" onclick="if(_chat.currentPeer?.username){closeChatPanel();showUserProfile(_chat.currentPeer.username);}" title="Ver perfil"></div>
+        style="cursor:pointer" onclick="chatGoToPeerProfile()" title="Ver perfil"></div>
       <div class="chat-window-userinfo" style="cursor:pointer"
-        onclick="if(_chat.currentPeer?.username){closeChatPanel();showUserProfile(_chat.currentPeer.username);}" title="Ver perfil">
+        onclick="chatGoToPeerProfile()" title="Ver perfil">
         <div class="chat-window-username" id="chat-win-username"></div>
         <div class="chat-window-status" id="chat-win-status" style="display:none">● online</div>
       </div>
@@ -14964,6 +15002,14 @@ async function openChatPanel() {
   if (typeof closeNotifPanel === 'function') closeNotifPanel();
   await chatLoadConversations();
   chatSubscribeRealtime();
+}
+
+function chatGoToPeerProfile() {
+  // guarda o username ANTES de fechar o painel (closeChatPanel zera _chat.currentPeer)
+  const name = _chat.currentPeer && _chat.currentPeer.username;
+  if (!name) return;
+  closeChatPanel();
+  showUserProfile(name);
 }
 
 function closeChatPanel() {
@@ -15226,7 +15272,8 @@ function chatRenderMessages() {
     replyBtn.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 00-4-4H4"/></svg>';
     replyBtn.onclick = () => chatSetReply(msg);
     row.appendChild(wrap);
-    if (!msg.deleted_at) row.appendChild(replyBtn);
+    if (!msg.deleted_at && !isSent) row.appendChild(replyBtn);   // nas mensagens que EU envio nunca há botão de responder
+    if (!msg.deleted_at && !isSent) chatAttachSwipeReply(row, wrap, msg);
 
     // botão ⋯ (editar / apagar)
     if (!String(msg.id).startsWith('temp_')) {
@@ -15300,7 +15347,58 @@ async function sharePostToChat(postId, authorUsername, imageUrl, caption) {
   await chatOpenWindow(peerUser);
 }
 
+// Deslizar a mensagem recebida para a direita = responder (só celular/toque)
+function chatAttachSwipeReply(row, wrap, msg) {
+  if (!window.matchMedia('(hover: none)').matches) return;
+  const THRESH = 56, MAX = 84;
+  const hint = document.createElement('div');
+  hint.className = 'chat-swipe-hint';
+  hint.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 00-4-4H4"/></svg>';
+  row.appendChild(hint);
+  let sx = 0, sy = 0, dx = 0, mode = '', fired = false;
+  const reset = () => {
+    wrap.style.transition = 'transform .18s ease';
+    wrap.style.transform = '';
+    hint.style.opacity = ''; hint.style.transform = ''; hint.classList.remove('on');
+    mode = ''; dx = 0; fired = false;
+  };
+  row.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dx = 0; mode = ''; fired = false;
+    wrap.style.transition = 'none';
+  }, { passive: true });
+  row.addEventListener('touchmove', e => {
+    if (mode === 'v') return;
+    const t = e.touches[0];
+    const mx = t.clientX - sx, my = t.clientY - sy;
+    if (!mode) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      mode = (Math.abs(mx) > Math.abs(my) * 1.2 && mx > 0) ? 'h' : 'v';
+      if (mode === 'v') return;
+    }
+    dx = Math.max(0, Math.min(MAX, mx * 0.7));
+    wrap.style.transform = 'translateX(' + dx + 'px)';
+    const p = Math.min(1, dx / THRESH);
+    hint.style.opacity = String(p);
+    hint.style.transform = 'scale(' + (0.6 + 0.4 * p) + ')';
+    if (dx >= THRESH && !fired) {
+      fired = true; hint.classList.add('on');
+      if (navigator.vibrate) try { navigator.vibrate(12); } catch (_) {}
+    } else if (dx < THRESH && fired) { fired = false; hint.classList.remove('on'); }
+  }, { passive: true });
+  const end = () => {
+    if (mode === 'h' && fired) { _chat.suppressClick = true; chatSetReply(msg); setTimeout(() => { _chat.suppressClick = false; }, 400); }
+    reset();
+  };
+  row.addEventListener('touchend', end, { passive: true });
+  row.addEventListener('touchcancel', reset, { passive: true });
+}
+
 // ── Enviar mensagem ──────────────────────────────────────
+function chatMsgPreviewText(msg) {
+  if (msg.content) return msg.content;
+  return ({ post_share: 'Publicação', story_reply: 'Resposta ao story', pokeet_share: 'Pokeet' })[msg.meta_type] || '';
+}
 function chatSetReply(msg) {
   if (_chat.editing) { _chat.editing = null; const _i = document.getElementById('chat-msg-input'); if (_i) _i.value = ''; }
   _chat.replyTo = msg;
@@ -15309,7 +15407,7 @@ function chatSetReply(msg) {
   const textEl   = document.getElementById('chat-reply-text');
   if (preview) preview.style.display = 'flex';
   if (nameEl)  nameEl.textContent  = msg.sender_id === currentUser.username ? 'Você' : msg.sender_id;
-  if (textEl)  textEl.textContent  = msg.content || '';
+  if (textEl)  textEl.textContent  = chatMsgPreviewText(msg);
   document.getElementById('chat-msg-input')?.focus();
 }
 
@@ -15337,7 +15435,7 @@ async function chatSendMessage() {
   input.value = '';
 
   const me = currentUser.username, peer = _chat.currentPeer.username;
-  const replyData = _chat.replyTo ? { reply_to_id: _chat.replyTo.id, reply_preview: _chat.replyTo.content?.slice(0,80), reply_sender: _chat.replyTo.sender_id } : {};
+  const replyData = _chat.replyTo ? { reply_to_id: _chat.replyTo.id, reply_preview: chatMsgPreviewText(_chat.replyTo).slice(0,80), reply_sender: _chat.replyTo.sender_id } : {};
   chatCancelReply();
 
   const tempMsg = { id:'temp_'+Date.now(), sender_id:me, receiver_id:peer, content, read:false, created_at:new Date().toISOString(), ...replyData };
