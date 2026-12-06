@@ -3029,6 +3029,16 @@ a:focus, a:active,
           <span style="font-size:11px;color:#8e8e8e;text-align:right" id="ep-bio-count">0/150</span>
         </div>
 
+        <!-- Notificações push -->
+        <div id="ep-push-row" style="display:flex;align-items:center;gap:12px;padding:12px;border:1.5px solid #dbdbdb;border-radius:10px">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:13px;font-weight:700">Notificações</div>
+            <div id="ep-push-status" style="font-size:11px;color:#8e8e8e;line-height:1.35"></div>
+          </div>
+          <button id="ep-push-btn" type="button" onclick="epPushToggle()" style="border:0;border-radius:8px;padding:8px 12px;font-family:'Nunito',sans-serif;font-weight:700;font-size:13px;color:#fff;background:var(--user-color,#e53935);cursor:pointer;white-space:nowrap">Ativar</button>
+        </div>
+
 
         <div style="display:flex;flex-direction:column;gap:4px">
           <label style="font-size:12px;font-weight:700;color:#8e8e8e">RPG</label>
@@ -5781,6 +5791,10 @@ function urlBase64ToUint8Array(base64String) {
   return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
 }
 
+function pgPushOptedOut() {
+  try { return localStorage.getItem('pg_push_optout') === '1'; } catch (e) { return false; }
+}
+
 function pgPushSupported() {
   return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 }
@@ -5852,7 +5866,7 @@ async function initPushNotifications(user) {
   try {
     await navigator.serviceWorker.register('/sw.js');
     await navigator.serviceWorker.ready;
-    if (Notification.permission === 'granted') await pgPushSync(user);
+    if (Notification.permission === 'granted') { if (!pgPushOptedOut()) await pgPushSync(user); }
     else if (Notification.permission === 'default') setTimeout(pgPushShowBanner, 4000); // permissão exige gesto do usuário
   } catch (e) { console.warn('Push init error:', e); }
 }
@@ -5884,7 +5898,7 @@ if ('serviceWorker' in navigator) {
   });
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && currentUser && pgPushSupported() && Notification.permission === 'granted'
+  if (!document.hidden && currentUser && pgPushSupported() && Notification.permission === 'granted' && !pgPushOptedOut()
       && Date.now() - (window._pgPushSyncedAt || 0) > 6 * 3600e3) {
     pgPushSync(currentUser).catch(() => {});
   }
@@ -12286,6 +12300,69 @@ async function openFollowModal(userId, type, username) {
 }
 let _epSelectedColor = null;
 
+async function epPushRefresh() {
+  const row = document.getElementById('ep-push-row');
+  const st  = document.getElementById('ep-push-status');
+  const btn = document.getElementById('ep-push-btn');
+  if (!row || !st || !btn) return;
+  btn.disabled = false; btn.style.opacity = '';
+  if (!pgPushSupported()) {
+    st.textContent = 'Este navegador não suporta notificações. No iPhone, instale o app na tela inicial.';
+    btn.style.display = 'none';
+    return;
+  }
+  btn.style.display = '';
+  if (Notification.permission === 'denied') {
+    st.textContent = 'Bloqueadas no navegador. Libere nas configurações do site (cadeado ao lado do endereço) e volte aqui.';
+    btn.style.display = 'none';
+    return;
+  }
+  let active = false;
+  if (Notification.permission === 'granted' && !pgPushOptedOut()) {
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/sw.js') || await navigator.serviceWorker.getRegistration();
+      active = !!(reg && await reg.pushManager.getSubscription());
+    } catch (e) {}
+  }
+  if (active) {
+    st.textContent = 'Ativadas neste dispositivo: curtidas, comentários e mensagens.';
+    btn.textContent = 'Desativar';
+    btn.style.background = '#8e8e8e';
+  } else {
+    st.textContent = 'Desativadas neste dispositivo.';
+    btn.textContent = 'Ativar';
+    btn.style.background = '';
+  }
+  btn.dataset.active = active ? '1' : '';
+}
+
+async function epPushToggle() {
+  const btn = document.getElementById('ep-push-btn');
+  if (!btn || btn.disabled || !currentUser) return;
+  btn.disabled = true; btn.style.opacity = '.6';
+  try {
+    if (btn.dataset.active === '1') {
+      await pgPushUnregister();
+      try { localStorage.setItem('pg_push_optout', '1'); } catch (e) {}
+      toast('Notificações desativadas neste dispositivo.');
+    } else {
+      await navigator.serviceWorker.register('/sw.js');
+      await navigator.serviceWorker.ready;
+      let perm = Notification.permission;
+      if (perm === 'default') perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        try { localStorage.removeItem('pg_push_optout'); } catch (e) {}
+        const ok = await pgPushSync(currentUser).catch(() => false);
+        toast(ok ? 'Notificações ativadas!' : 'Não foi possível ativar as notificações.');
+      }
+    }
+  } catch (e) {
+    console.warn('[push] toggle:', e);
+    toast('Não foi possível alterar as notificações.');
+  }
+  await epPushRefresh();
+}
+
 function openEditProfile() {
   const u = currentUser;
   _epSelectedColor = u.color || '#e53935';
@@ -12298,6 +12375,7 @@ function openEditProfile() {
   document.getElementById('ep-rpg').value      = u.rpg     || '';
   document.getElementById('ep-pronoun').value  = u.pronoun || '';
   document.getElementById('ep-username-err').style.display = 'none';
+  epPushRefresh();
   document.getElementById('ep-save-err').style.display     = 'none';
   checkEpKpLinkStatus();
 
