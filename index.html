@@ -461,7 +461,8 @@ a:focus, a:active,
 }
 .chat-msg-row.sent  { flex-direction: row-reverse; }
 .chat-msg-row.received { flex-direction: row; position: relative; touch-action: pan-y; }
-.chat-swipe-hint { position:absolute; left:6px; top:50%; width:30px; height:30px; margin-top:-15px; border-radius:50%; background:rgba(0,0,0,.08); color:#555; display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); pointer-events:none; transition:opacity .12s, transform .12s, background .12s; }
+.chat-msg-row.received .chat-msg-wrap { position:relative; z-index:1; }
+.chat-swipe-hint { z-index:0; position:absolute; left:6px; top:50%; width:30px; height:30px; margin-top:-15px; border-radius:50%; background:rgba(0,0,0,.08); color:#555; display:flex; align-items:center; justify-content:center; opacity:0; transform:scale(.6); pointer-events:none; transition:opacity .12s, transform .12s, background .12s; }
 .chat-swipe-hint.on { background:var(--user-color,#e53935); color:#fff; }
 
 /* Mini avatar (só em mensagens recebidas) */
