@@ -160,6 +160,8 @@ a:focus, a:active,
   .adm-stats-grid{grid-template-columns:1fr 1fr}
 }
 
+#toast { z-index: 2147483000 !important; }
+
 /* Modal editar perfil — focus states */
 #modal-edit-profile input:focus,
 #modal-edit-profile textarea:focus,
@@ -3065,6 +3067,7 @@ a:focus, a:active,
           </div>
           <input type="file" id="ep-avatar-file" accept="image/*" style="display:none" onchange="previewAvatarUpload(this)">
           <div id="ep-avatar-upload-hint" style="font-size:11px;color:#0095f6;font-weight:600;cursor:pointer" onclick="document.getElementById('ep-avatar-file').click()">Alterar foto</div>
+          <div id="ep-avatar-status" style="display:none;font-size:12px;font-weight:600;text-align:center;padding:7px 10px;border-radius:8px;max-width:100%;box-sizing:border-box;line-height:1.35;word-break:break-word"></div>
           <div style="font-size:12px;font-weight:700;color:#8e8e8e;text-transform:uppercase;letter-spacing:.5px">Cor do perfil</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center" id="ep-color-picker">
             <!-- preenchido por JS -->
@@ -12552,6 +12555,7 @@ function openEditProfile() {
   document.getElementById('ep-bio-count').textContent = (u.bio||'').length + '/150';
   epRpgSet(u.rpg || '');
   epLoadNotifPrefs();
+  epAvatarStatus('', '');
   document.getElementById('ep-pronoun').value  = u.pronoun || '';
   document.getElementById('ep-username-err').style.display = 'none';
   epPushRefresh();
@@ -12665,28 +12669,85 @@ function _epShrinkAvatar(file) {
   });
 }
 
-function previewAvatarUpload(input) {
-  const file = input.files && input.files[0];
-  if (!file) return;
-  if (file.size > 10 * 1024 * 1024) { toast('Imagem muito grande. Máximo 10MB.'); input.value = ''; return; }
-  if (typeof Cropper === 'undefined') { toast('O editor de imagem não carregou. Recarregue a página e tente de novo.'); input.value = ''; return; }
-  openCropper(file, 'circle', async croppedFile => {
-    if (!croppedFile || croppedFile.size < 100) { toast('Não foi possível recortar a imagem. Tente outra foto.'); return; }
-    const small = await _epShrinkAvatar(croppedFile);
-    _epPendingAvatarFile = small;
-    const reader = new FileReader();
-    reader.onload = e => {
-      const imgEl  = document.getElementById('ep-avatar-img');
-      const initEl = document.getElementById('ep-avatar-initials');
-      if (imgEl)  { imgEl.src = e.target.result; imgEl.style.display = 'block'; }
-      if (initEl) initEl.style.display = 'none';
-      toast('Foto pronta — toque em Salvar para aplicar.');
-    };
-    reader.readAsDataURL(small);
-  });
-  // limpa o input só depois, para o mobile não perder o arquivo antes da leitura
-  setTimeout(() => { try { input.value = ''; } catch (e) {} }, 1500);
+// status sempre visível (logo abaixo da foto) — kind: 'info' | 'ok' | 'err'
+function epAvatarStatus(msg, kind) {
+  const el = document.getElementById('ep-avatar-status');
+  if (!el) return;
+  if (!msg) { el.style.display = 'none'; return; }
+  const c = { info: ['#f2f2f2', '#555'], ok: ['#e8f5e9', '#2e7d32'], err: ['#fde8e8', '#c62828'] }[kind || 'info'];
+  el.style.background = c[0]; el.style.color = c[1];
+  el.textContent = msg;
+  el.style.display = 'block';
 }
+
+// recorte quadrado central (reserva, usado se o editor de recorte não carregar)
+function _epCenterSquare(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const side = Math.min(im.naturalWidth, im.naturalHeight), out = Math.min(512, side);
+        const c = document.createElement('canvas'); c.width = c.height = out;
+        c.getContext('2d').drawImage(im, (im.naturalWidth - side) / 2, (im.naturalHeight - side) / 2, side, side, 0, 0, out, out);
+        URL.revokeObjectURL(url);
+        c.toBlob(b => b ? resolve(new File([b], 'avatar.png', { type: 'image/png' })) : reject(new Error('não foi possível converter a imagem')), 'image/png');
+      } catch (e) { reject(e); }
+    };
+    im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('esse arquivo não parece ser uma imagem válida (HEIC/HEIF não é aceito; use JPG ou PNG)')); };
+    im.src = url;
+  });
+}
+
+function _epApplyPendingAvatar(file) {
+  _epPendingAvatarFile = file;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const imgEl  = document.getElementById('ep-avatar-img');
+    const initEl = document.getElementById('ep-avatar-initials');
+    if (imgEl)  { imgEl.src = e.target.result; imgEl.style.display = 'block'; }
+    if (initEl) initEl.style.display = 'none';
+    epAvatarStatus('Foto pronta. Toque em "Salvar" (no topo) para aplicar.', 'ok');
+  };
+  reader.onerror = () => epAvatarStatus('Não consegui mostrar a prévia da foto.', 'err');
+  reader.readAsDataURL(file);
+}
+
+async function previewAvatarUpload(input) {
+  const file = input.files && input.files[0];
+  if (!file) { epAvatarStatus('Nenhum arquivo foi selecionado.', 'err'); return; }
+  if (file.size > 10 * 1024 * 1024) { epAvatarStatus('Imagem muito grande (máximo 10MB).', 'err'); input.value = ''; return; }
+  epAvatarStatus('Lendo a foto…', 'info');
+  setTimeout(() => { try { input.value = ''; } catch (e) {} }, 2500);
+  try {
+    if (typeof Cropper === 'undefined') {
+      // editor de recorte não carregou (bloqueio de rede/CDN): recorta o centro automaticamente
+      const sq = await _epCenterSquare(file);
+      _epApplyPendingAvatar(sq);
+      return;
+    }
+    openCropper(file, 'circle', async croppedFile => {
+      try {
+        if (!croppedFile || croppedFile.size < 100) throw new Error('o recorte saiu vazio');
+        _epApplyPendingAvatar(await _epShrinkAvatar(croppedFile));
+      } catch (e) { epAvatarStatus('Erro ao preparar a foto: ' + (e.message || e), 'err'); }
+    });
+    epAvatarStatus('', '');
+  } catch (e) {
+    console.error('[avatar] preview:', e);
+    epAvatarStatus('Erro ao ler a foto: ' + (e.message || e), 'err');
+  }
+}
+
+// qualquer erro de JS enquanto o editar perfil está aberto vira aviso visível
+window.addEventListener('error', ev => {
+  const m = document.getElementById('modal-edit-profile');
+  if (m && !m.classList.contains('hidden')) epAvatarStatus('Erro inesperado: ' + (ev.message || 'veja o console'), 'err');
+});
+window.addEventListener('unhandledrejection', ev => {
+  const m = document.getElementById('modal-edit-profile');
+  if (m && !m.classList.contains('hidden')) epAvatarStatus('Erro inesperado: ' + ((ev.reason && ev.reason.message) || ev.reason || 'veja o console'), 'err');
+});
 
 function selectEpColor(color) {
   _epSelectedColor = color;
@@ -12728,6 +12789,7 @@ async function submitEditProfile() {
   // 1 — upload da foto PRIMEIRO (antes de salvar o resto)
   let avatar_url = currentUser.avatar_url || null;
   if (_epPendingAvatarFile) {
+    epAvatarStatus('Enviando a foto…', 'info');
     // usar path com timestamp para forçar nova URL sem cache
     const path = `${currentUser.id}_${Date.now()}.png`;
     const { error: upErr } = await db.storage
@@ -12735,10 +12797,10 @@ async function submitEditProfile() {
       .upload(path, _epPendingAvatarFile, { upsert: false, contentType: 'image/png' });
     if (upErr) {
       console.error('[avatar] upload:', upErr);
-      const msg = 'Erro ao enviar foto: ' + upErr.message + (/row-level|policy|permission|unauthorized/i.test(upErr.message || '') ? ' (falta permissão de upload no bucket "avatars" — rode o avatars-storage-policy.sql no Supabase).' : '');
+      const msg = 'Erro ao enviar foto: ' + upErr.message + (/jwt|expired/i.test(upErr.message || '') ? ' — sua sessão expirou. Saia da conta e entre de novo.' : /row-level|policy|permission|unauthorized/i.test(upErr.message || '') ? ' (sem permissão de upload no bucket "avatars": sessão expirada ou falta a política — veja o avatars-storage-policy.sql).' : '');
       errEl.textContent = msg;
       errEl.style.display = 'block';
-      try { errEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+      epAvatarStatus(msg, 'err');
       toast(msg);
       if (saveBtn) { saveBtn.textContent = 'Salvar'; saveBtn.disabled = false; }
       return;
@@ -12750,16 +12812,26 @@ async function submitEditProfile() {
 
   // 2 — salva todos os campos juntos (incluindo avatar_url se mudou)
   const updatePayload = { username, name, bio, rpg, pronoun, color, avatar_url };
-  const { error: textErr } = await db.from('users')
+  let { data: updRows, error: textErr } = await db.from('users')
     .update(updatePayload)
-    .eq('id', currentUser.id);
+    .eq('id', currentUser.id)
+    .select('id');
+  // o Supabase não dá erro quando a política (RLS) barra o update: simplesmente atualiza 0 linhas
+  if (!textErr && (!updRows || !updRows.length)) {
+    let hasSession = null;
+    try { const { data: sd } = await db.auth.getSession(); hasSession = !!(sd && sd.session); } catch (e) {}
+    console.error('[perfil] update afetou 0 linhas. Sessão do Supabase ativa?', hasSession);
+    textErr = { message: hasSession === false
+      ? 'sua sessão expirou. Saia da conta e entre de novo.'
+      : 'o banco recusou a alteração (sem permissão na tabela users).' };
+  }
 
   if (saveBtn) { saveBtn.textContent = 'Salvar'; saveBtn.disabled = false; }
   if (textErr) {
     console.error('[perfil] update:', textErr);
     errEl.textContent = 'Erro ao salvar: ' + textErr.message;
     errEl.style.display = 'block';
-    try { errEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+    epAvatarStatus('Erro ao salvar: ' + textErr.message, 'err');
     toast('Erro ao salvar: ' + textErr.message);
     return;
   }
