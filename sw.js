@@ -8,15 +8,19 @@ self.addEventListener('push', e => {
     // avisa abas abertas para atualizarem badges na hora
     const list = await clients.matchAll({ type: 'window', includeUncontrolled: true });
     list.forEach(c => c.postMessage({ type: 'push-received' }));
-    // sempre mostra a notificação (exigido por userVisibleOnly; iOS revoga a inscrição se não mostrar)
-    await self.registration.showNotification(data.title || 'PokéGram', {
+
+    const opts = {
       body:  data.body || '',
-      icon:  '/icon-192.png',
+      icon:  data.icon || '/icon-192.png',   // avatar de quem agiu, quando houver
       badge: '/icon-192.png',
       tag:   data.tag || undefined,
       renotify: !!data.tag,
       data:  { url: data.url || '/' }
-    });
+    };
+    if (data.image) opts.image = data.image;  // foto do post (Android/Chrome)
+
+    // sempre mostra a notificação (exigido por userVisibleOnly; iOS revoga a inscrição se não mostrar)
+    await self.registration.showNotification(data.title || 'PokéGram', opts);
   })());
 });
 
