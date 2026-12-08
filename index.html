@@ -2058,6 +2058,24 @@ a:focus, a:active,
           <button class="btn-primary" id="auth-kp-btn" onclick="doKpLogin()">Entrar</button>
         </div>
 
+        <!-- LOGIN DE NPC (usuário + senha definidos no /adm → NPCs) -->
+        <div style="text-align:center;margin-top:10px" id="auth-npc-toggle-wrap">
+          <button type="button" onclick="toggleNpcLogin(true)"
+            style="background:none;border:none;color:#8e8e8e;font-family:'Nunito',sans-serif;font-size:12px;font-weight:700;cursor:pointer">
+            Entrar como NPC
+          </button>
+        </div>
+        <div class="auth-form" id="auth-form-npc" style="display:none">
+          <input type="text" id="login-npc-user" placeholder="Usuário do NPC" autocomplete="off" autocapitalize="off" onkeydown="if(event.key==='Enter')doNpcLogin()">
+          <input type="password" id="login-npc-senha" placeholder="Senha" autocomplete="new-password" onkeydown="if(event.key==='Enter')doNpcLogin()">
+          <div id="auth-npc-error" style="display:none;color:#e53935;font-size:12px;text-align:center;margin-top:2px;"></div>
+          <button class="btn-primary" id="auth-npc-btn" onclick="doNpcLogin()">Entrar como NPC</button>
+          <button type="button" onclick="toggleNpcLogin(false)"
+            style="background:none;border:none;color:#8e8e8e;font-family:'Nunito',sans-serif;font-size:12px;font-weight:700;cursor:pointer;margin-top:2px">
+            ← Voltar para login de player
+          </button>
+        </div>
+
       </div>
     </div>
   </div>
@@ -5246,12 +5264,75 @@ async function enterKpProfile(username, preloadedUser) {
   }
 }
 
+// ════════════════════════════════════════════════════════════
+// LOGIN DE NPC
+// NPCs não pertencem a nenhum player do KP (não aparecem em "Escolha seu
+// perfil") e não têm conta no Supabase Auth: entram com o usuário + senha
+// definidos em /adm → NPCs. Só vale para is_npc=true — perfis normais
+// continuam entrando exclusivamente pelo player.
+// ════════════════════════════════════════════════════════════
+function toggleNpcLogin(show) {
+  document.getElementById('auth-form-kp').style.display  = show ? 'none' : '';
+  document.getElementById('auth-npc-toggle-wrap').style.display = show ? 'none' : '';
+  document.getElementById('auth-form-npc').style.display = show ? 'flex' : 'none';
+  document.getElementById('auth-npc-error').style.display = 'none';
+  document.getElementById('login-npc-senha').value = '';
+  if (show) document.getElementById('login-npc-user').focus();
+}
+
+async function npcAuthenticate(username, password) {
+  const { data: npc } = await db.from('users')
+    .select('*').eq('username', username).eq('is_npc', true).maybeSingle();
+  if (!npc) return null;
+  if (npc.password_plain && npc.password_plain === password) return npc;
+  if (npc.password_hash) {
+    const { data: ok } = await db.rpc('check_npc_password', { p_id: npc.id, p_password: password });
+    if (ok) return npc;
+  }
+  return null;
+}
+
+async function doNpcLogin() {
+  const errEl = document.getElementById('auth-npc-error');
+  const btn   = document.getElementById('auth-npc-btn');
+  errEl.style.display = 'none';
+  const username = (document.getElementById('login-npc-user').value || '').trim().toLowerCase();
+  const senha    = document.getElementById('login-npc-senha').value || '';
+  if (!username || !senha) { errEl.textContent = 'Preencha usuário e senha.'; errEl.style.display = 'block'; return; }
+
+  btn.disabled = true; btn.textContent = 'Aguarde...';
+  try {
+    const npc = await npcAuthenticate(username, senha);
+    if (!npc) { errEl.textContent = 'Usuário ou senha incorretos.'; errEl.style.display = 'block'; return; }
+
+    // NPC não tem conta no Auth: encerra qualquer sessão real anterior para que
+    // auth.uid() não fique preso no perfil de um player (e o app não troque o
+    // NPC de volta por esse perfil ao recarregar).
+    try { await db.auth.signOut(); } catch(e) {}
+    try { localStorage.removeItem('pg_via_kp_player'); } catch(e) {}
+
+    document.getElementById('login-npc-senha').value = '';
+    currentUser = npc;
+    _sessionEpoch++;
+    saveSession(npc);
+    history.replaceState(null, '', '/');
+    enterApp(npc);
+  } catch(e) {
+    console.error('[doNpcLogin]', e);
+    errEl.textContent = 'Erro: ' + (e.message || 'falha de conexão.');
+    errEl.style.display = 'block';
+  } finally {
+    btn.disabled = false; btn.textContent = 'Entrar como NPC';
+  }
+}
+
 function voltarLoginPlayer() {
   _kpSession = null;
   document.getElementById('perfis-screen').style.display = 'none';
   document.getElementById('auth-screen').style.display = 'flex';
   document.getElementById('login-kp-player').value = '';
   document.getElementById('login-kp-senha').value = '';
+  toggleNpcLogin(false);
   setAuthLoginMode('kp');
 }
 
