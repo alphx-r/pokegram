@@ -6369,7 +6369,11 @@ async function fazerLoginAdm() {
       console.warn('[fazerLoginAdm] login admin prosseguiu sem sessão real de Auth — operações protegidas por RLS podem falhar.');
     }
 
-    admLogado = admData; admSaveSession(admData); mostrarPainelAdm();
+    // Garante o campo username (a login_admin nem sempre o devolve): várias
+    // telas do /adm e a senha de criação de NPC dependem dele.
+    const admObj = (admData && typeof admData === 'object') ? Object.assign({}, admData) : { ok: admData };
+    if (!admObj.username) admObj.username = username;
+    admLogado = admObj; admSaveSession(admObj); mostrarPainelAdm();
   } catch(e) { console.error(e); errEl.textContent = 'Erro de conexão.'; errEl.style.display = 'block'; }
 }
 
@@ -6392,8 +6396,12 @@ async function admNpcSalvarSenhaCriacao() {
   const fail = m => { errEl.textContent = m; errEl.style.display = 'block'; };
   if (!nova || nova.length < 4) return fail('A senha de criação precisa ter ao menos 4 caracteres.');
   if (!admPw) return fail('Confirme com a sua senha de admin.');
+  // Sessão de admin aberta antes desta correção pode não ter o username salvo
+  let admUser = admLogado && admLogado.username;
+  if (!admUser) admUser = (window.prompt('Seu usuário de admin (o mesmo do login do /adm):') || '').trim();
+  if (!admUser) return fail('Informe o seu usuário de admin.');
   const { error } = await db.rpc('set_npc_create_password', {
-    p_admin_username: admLogado.username, p_admin_password: admPw, p_new_password: nova
+    p_admin_username: admUser, p_admin_password: admPw, p_new_password: nova
   });
   if (error) {
     const m = String(error.message || '');
