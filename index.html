@@ -2040,7 +2040,8 @@ a:focus, a:active,
     <div class="auth-wrap">
       <div class="auth-card">
         <div class="auth-logo">
-          <div class="pokeball-logo">
+          <div class="pokeball-logo" id="auth-pokeball" onclick="toggleNpcLogin()"
+               style="cursor:default;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none">
             <div class="pb-top"></div>
             <div class="pb-band"><div class="pb-btn"></div></div>
             <div class="pb-bottom"></div>
@@ -2058,22 +2059,26 @@ a:focus, a:active,
           <button class="btn-primary" id="auth-kp-btn" onclick="doKpLogin()">Entrar</button>
         </div>
 
-        <!-- LOGIN DE NPC (usuário + senha definidos no /adm → NPCs) -->
-        <div style="text-align:center;margin-top:10px" id="auth-npc-toggle-wrap">
-          <button type="button" onclick="toggleNpcLogin(true)"
-            style="background:none;border:none;color:#8e8e8e;font-family:'Nunito',sans-serif;font-size:12px;font-weight:700;cursor:pointer">
-            Entrar como NPC
-          </button>
-        </div>
+        <!-- LOGIN DE NPC: alterna tocando na pokébola do topo (sem dica visual) -->
         <div class="auth-form" id="auth-form-npc" style="display:none">
-          <input type="text" id="login-npc-user" placeholder="Usuário do NPC" autocomplete="off" autocapitalize="off" onkeydown="if(event.key==='Enter')doNpcLogin()">
-          <input type="password" id="login-npc-senha" placeholder="Senha" autocomplete="new-password" onkeydown="if(event.key==='Enter')doNpcLogin()">
+          <input type="text" id="login-npc-user" placeholder="Usuário do NPC" autocomplete="off" autocapitalize="off" oninput="hideNpcCreate()" onkeydown="if(event.key==='Enter')doNpcLogin()">
+          <input type="password" id="login-npc-senha" placeholder="Senha" autocomplete="new-password" oninput="hideNpcCreate()" onkeydown="if(event.key==='Enter')doNpcLogin()">
           <div id="auth-npc-error" style="display:none;color:#e53935;font-size:12px;text-align:center;margin-top:2px;"></div>
           <button class="btn-primary" id="auth-npc-btn" onclick="doNpcLogin()">Entrar como NPC</button>
-          <button type="button" onclick="toggleNpcLogin(false)"
-            style="background:none;border:none;color:#8e8e8e;font-family:'Nunito',sans-serif;font-size:12px;font-weight:700;cursor:pointer;margin-top:2px">
-            ← Voltar para login de player
-          </button>
+
+          <!-- NPC não existe: oferece criar, confirmando com a senha definida no /adm -->
+          <div id="auth-npc-create" style="display:none;flex-direction:column;gap:6px">
+            <div id="auth-npc-create-msg" style="font-size:12.5px;color:#555;text-align:center;line-height:1.45;font-family:'Nunito',sans-serif"></div>
+            <select id="login-npc-rpg">
+              <option value="">RPG (opcional)</option>
+              <option value="kingdom_platinum">Kingdom Platinum</option>
+              <option value="pchapters">PChapters</option>
+            </select>
+            <input type="password" id="login-npc-adm" placeholder="Senha de criação de NPC" autocomplete="new-password" onkeydown="if(event.key==='Enter')doNpcCreate()">
+            <button class="btn-primary" id="auth-npc-create-btn" onclick="doNpcCreate()">Criar NPC e entrar</button>
+            <button type="button" onclick="hideNpcCreate()"
+              style="background:none;border:none;color:#8e8e8e;font-family:'Nunito',sans-serif;font-size:12px;font-weight:700;cursor:pointer">Cancelar</button>
+          </div>
         </div>
 
       </div>
@@ -4035,6 +4040,25 @@ a:focus, a:active,
             <div class="adm-sec-title">NPCs</div>
             <div class="adm-sec-sub">Crie e gerencie perfis de personagens não-jogadores com publicações próprias</div>
 
+            <!-- Senha para criar NPCs pela tela de login -->
+            <div class="adm-box">
+              <div class="adm-box-title">🔑 Senha para criar NPCs pelo login</div>
+              <div style="font-size:12px;color:var(--muted);margin-bottom:12px">Se alguém tentar entrar como um NPC que não existe, o login oferece criá-lo — mas só cria se informarem esta senha.</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+                <div class="adm-field" style="margin-bottom:0">
+                  <label>Nova senha de criação</label>
+                  <input type="password" id="npc-cp-new" autocomplete="new-password"/>
+                </div>
+                <div class="adm-field" style="margin-bottom:0">
+                  <label>Sua senha de admin (confirmar)</label>
+                  <input type="password" id="npc-cp-adm" autocomplete="current-password"/>
+                </div>
+              </div>
+              <div style="margin-top:12px"><button class="adm-btn adm-btn-primary adm-btn-sm" onclick="admNpcSalvarSenhaCriacao()">💾 Salvar senha</button></div>
+              <div class="adm-fb adm-fb-ok"  id="npc-cp-ok">✓ Senha de criação salva!</div>
+              <div class="adm-fb adm-fb-err" id="npc-cp-err">—</div>
+            </div>
+
             <!-- Criação de NPC -->
             <div class="adm-box" id="npc-form-box">
               <div class="adm-box-title" id="npc-form-title">➕ Novo NPC</div>
@@ -5272,11 +5296,21 @@ async function enterKpProfile(username, preloadedUser) {
 // continuam entrando exclusivamente pelo player.
 // ════════════════════════════════════════════════════════════
 function toggleNpcLogin(show) {
-  document.getElementById('auth-form-kp').style.display  = show ? 'none' : '';
-  document.getElementById('auth-npc-toggle-wrap').style.display = show ? 'none' : '';
-  document.getElementById('auth-form-npc').style.display = show ? 'flex' : 'none';
+  const kp  = document.getElementById('auth-form-kp');
+  const npc = document.getElementById('auth-form-npc');
+  if (typeof show !== 'boolean') show = npc.style.display === 'none'; // toque na pokébola: alterna
+  kp.style.display  = show ? 'none' : '';
+  npc.style.display = show ? 'flex' : 'none';
   document.getElementById('auth-npc-error').style.display = 'none';
+  document.getElementById('auth-kp-error').style.display = 'none';
   document.getElementById('login-npc-senha').value = '';
+  hideNpcCreate();
+  // modo NPC: a parte vermelha da pokébola vira preta
+  const top = document.querySelector('#auth-pokeball .pb-top');
+  if (top) {
+    if (show) top.style.setProperty('background', '#111', 'important');
+    else top.style.removeProperty('background');
+  }
   if (show) document.getElementById('login-npc-user').focus();
 }
 
@@ -5292,37 +5326,107 @@ async function npcAuthenticate(username, password) {
   return null;
 }
 
+async function finishNpcLogin(npc) {
+  // NPC não tem conta no Auth: encerra qualquer sessão real anterior para que
+  // auth.uid() não fique preso no perfil de um player (e o app não troque o
+  // NPC de volta por esse perfil ao recarregar).
+  try { await db.auth.signOut(); } catch(e) {}
+  try { localStorage.removeItem('pg_via_kp_player'); } catch(e) {}
+  document.getElementById('login-npc-senha').value = '';
+  document.getElementById('login-npc-adm').value = '';
+  currentUser = npc;
+  _sessionEpoch++;
+  saveSession(npc);
+  history.replaceState(null, '', '/');
+  enterApp(npc);
+}
+
+function npcFormValues() {
+  return {
+    username: sanitizeUsername(document.getElementById('login-npc-user').value || ''),
+    senha:    document.getElementById('login-npc-senha').value || ''
+  };
+}
+function showNpcError(msg) {
+  const el = document.getElementById('auth-npc-error');
+  el.textContent = msg; el.style.display = 'block';
+}
+
+function hideNpcCreate() {
+  const box = document.getElementById('auth-npc-create');
+  if (!box || box.style.display === 'none') return;
+  box.style.display = 'none';
+  document.getElementById('auth-npc-btn').style.display = '';
+  document.getElementById('login-npc-adm').value = '';
+}
+function showNpcCreate(username) {
+  document.getElementById('auth-npc-create-msg').textContent =
+    `O NPC @${username} não existe. Para criá-lo com a senha digitada acima, confirme com a senha de criação de NPC definida no /adm.`;
+  document.getElementById('auth-npc-btn').style.display = 'none';
+  document.getElementById('auth-npc-create').style.display = 'flex';
+  document.getElementById('login-npc-adm').focus();
+}
+
 async function doNpcLogin() {
   const errEl = document.getElementById('auth-npc-error');
   const btn   = document.getElementById('auth-npc-btn');
   errEl.style.display = 'none';
-  const username = (document.getElementById('login-npc-user').value || '').trim().toLowerCase();
-  const senha    = document.getElementById('login-npc-senha').value || '';
-  if (!username || !senha) { errEl.textContent = 'Preencha usuário e senha.'; errEl.style.display = 'block'; return; }
+  const { username, senha } = npcFormValues();
+  if (!username || !senha) return showNpcError('Preencha usuário e senha.');
 
   btn.disabled = true; btn.textContent = 'Aguarde...';
   try {
     const npc = await npcAuthenticate(username, senha);
-    if (!npc) { errEl.textContent = 'Usuário ou senha incorretos.'; errEl.style.display = 'block'; return; }
+    if (npc) return await finishNpcLogin(npc);
 
-    // NPC não tem conta no Auth: encerra qualquer sessão real anterior para que
-    // auth.uid() não fique preso no perfil de um player (e o app não troque o
-    // NPC de volta por esse perfil ao recarregar).
-    try { await db.auth.signOut(); } catch(e) {}
-    try { localStorage.removeItem('pg_via_kp_player'); } catch(e) {}
-
-    document.getElementById('login-npc-senha').value = '';
-    currentUser = npc;
-    _sessionEpoch++;
-    saveSession(npc);
-    history.replaceState(null, '', '/');
-    enterApp(npc);
+    // Não autenticou: descobre se o usuário não existe (→ oferece criar),
+    // se é um perfil de player, ou se é só a senha errada.
+    const { data: row } = await db.from('users').select('id,is_npc').eq('username', username).maybeSingle();
+    if (!row)         showNpcCreate(username);
+    else if (!row.is_npc) showNpcError('Esse usuário é um perfil de player. Entre pelo player (toque na pokébola para voltar).');
+    else              showNpcError('Usuário ou senha incorretos.');
   } catch(e) {
     console.error('[doNpcLogin]', e);
-    errEl.textContent = 'Erro: ' + (e.message || 'falha de conexão.');
-    errEl.style.display = 'block';
+    showNpcError('Erro: ' + (e.message || 'falha de conexão.'));
   } finally {
     btn.disabled = false; btn.textContent = 'Entrar como NPC';
+  }
+}
+
+async function doNpcCreate() {
+  const errEl = document.getElementById('auth-npc-error');
+  const btn   = document.getElementById('auth-npc-create-btn');
+  errEl.style.display = 'none';
+  const { username, senha } = npcFormValues();
+  const admPw = document.getElementById('login-npc-adm').value || '';
+  const rpg   = document.getElementById('login-npc-rpg').value || null;
+  if (!username || username.length < 2) return showNpcError('Informe um usuário válido (mín. 2 caracteres).');
+  if (!senha) return showNpcError('Defina a senha do NPC no campo de senha.');
+  if (!admPw) return showNpcError('Informe a senha de criação de NPC.');
+
+  btn.disabled = true; btn.textContent = 'Criando...';
+  try {
+    const { error } = await db.rpc('create_npc_from_login', {
+      p_admin_password: admPw, p_username: username, p_npc_password: senha, p_rpg: rpg
+    });
+    if (error) {
+      const m = String(error.message || '');
+      if (m.includes('senha_adm_incorreta')) return showNpcError('Senha de criação incorreta.');
+      if (m.includes('senha_nao_definida'))  return showNpcError('Nenhuma senha de criação foi definida ainda. Defina em /adm → NPCs.');
+      if (m.includes('username_em_uso'))     return showNpcError('Esse usuário já existe.');
+      if (m.includes('username_invalido'))   return showNpcError('Usuário inválido: use 2–30 caracteres entre letras, números, _ e .');
+      if (m.includes('Could not find the function') || error.code === 'PGRST202')
+        return showNpcError('Criação de NPC não configurada no banco (rode o npc_create_setup.sql).');
+      return showNpcError('Erro: ' + m);
+    }
+    const npc = await npcAuthenticate(username, senha);
+    if (!npc) return showNpcError('NPC criado, mas não consegui entrar. Tente entrar de novo.');
+    await finishNpcLogin(npc);
+  } catch(e) {
+    console.error('[doNpcCreate]', e);
+    showNpcError('Erro: ' + (e.message || 'falha de conexão.'));
+  } finally {
+    btn.disabled = false; btn.textContent = 'Criar NPC e entrar';
   }
 }
 
@@ -6278,6 +6382,32 @@ let _npcPendingAvatarFile  = null;
 let _npcPendingPostImgFile = null;
 let _currentNpcUserId = null;  // NPC cujos posts estão sendo gerenciados
 
+// ── Senha de criação de NPC pela tela de login ──────────────
+async function admNpcSalvarSenhaCriacao() {
+  const nova  = document.getElementById('npc-cp-new').value;
+  const admPw = document.getElementById('npc-cp-adm').value;
+  const okEl  = document.getElementById('npc-cp-ok');
+  const errEl = document.getElementById('npc-cp-err');
+  okEl.style.display = errEl.style.display = 'none';
+  const fail = m => { errEl.textContent = m; errEl.style.display = 'block'; };
+  if (!nova || nova.length < 4) return fail('A senha de criação precisa ter ao menos 4 caracteres.');
+  if (!admPw) return fail('Confirme com a sua senha de admin.');
+  const { error } = await db.rpc('set_npc_create_password', {
+    p_admin_username: admLogado.username, p_admin_password: admPw, p_new_password: nova
+  });
+  if (error) {
+    const m = String(error.message || '');
+    if (m.includes('admin_invalido')) return fail('Senha de admin incorreta.');
+    if (m.includes('senha_curta'))    return fail('A senha de criação precisa ter ao menos 4 caracteres.');
+    if (m.includes('Could not find the function') || error.code === 'PGRST202') return fail('Rode o npc_create_setup.sql no Supabase primeiro.');
+    return fail('Erro: ' + m);
+  }
+  document.getElementById('npc-cp-new').value = '';
+  document.getElementById('npc-cp-adm').value = '';
+  okEl.style.display = 'block';
+  setTimeout(() => okEl.style.display = 'none', 2500);
+}
+
 // ── Carregar lista de NPCs ────────────────────────────────
 async function admNpcLoad() {
   document.getElementById('npc-list-loading').style.display = 'block';
@@ -6343,7 +6473,7 @@ function admNpcPreviewAvatar(input) {
 // ── Salvar NPC (criar ou editar) ──────────────────────────
 async function admNpcSalvar() {
   const editId   = document.getElementById('npc-edit-id').value.trim();
-  const username = document.getElementById('npc-username').value.trim().toLowerCase().replace(/[^a-z0-9_]/g,'');
+  const username = document.getElementById('npc-username').value.trim().toLowerCase().replace(/[^a-z0-9_.]/g,'');
   const name     = document.getElementById('npc-name').value.trim();
   const bio      = document.getElementById('npc-bio').value.trim();
   const pronoun  = document.getElementById('npc-pronoun').value;
