@@ -5416,7 +5416,7 @@ async function doNpcCreate() {
       if (m.includes('username_em_uso'))     return showNpcError('Esse usuário já existe.');
       if (m.includes('username_invalido'))   return showNpcError('Usuário inválido: use 2–30 caracteres entre letras, números, _ e .');
       if (m.includes('Could not find the function') || error.code === 'PGRST202')
-        return showNpcError('Criação de NPC não configurada no banco (rode o npc_create_setup.sql).');
+        return showNpcError('Função não encontrada pela API (' + (error.code || '?') + '): ' + m);
       return showNpcError('Erro: ' + m);
     }
     const npc = await npcAuthenticate(username, senha);
@@ -6399,7 +6399,7 @@ async function admNpcSalvarSenhaCriacao() {
     const m = String(error.message || '');
     if (m.includes('admin_invalido')) return fail('Senha de admin incorreta.');
     if (m.includes('senha_curta'))    return fail('A senha de criação precisa ter ao menos 4 caracteres.');
-    if (m.includes('Could not find the function') || error.code === 'PGRST202') return fail('Rode o npc_create_setup.sql no Supabase primeiro.');
+    if (m.includes('Could not find the function') || error.code === 'PGRST202') return fail('Função não encontrada pela API (' + (error.code || '?') + '): ' + m);
     return fail('Erro: ' + m);
   }
   document.getElementById('npc-cp-new').value = '';
